@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>শ্রুতি — বহুভাষিক ভিডিও লিপি</title>
+<meta name="description" content="ভিডিও বা অডিও আপলোড করে আরবি, বাংলা, ইংরেজি, উর্দু, ফার্সি, তুর্কি, ফরাসি, চাইনিজ ও জাপানি ভাষার কথা লেখায় রূপান্তর — সম্পূর্ণ ফ্রি, নিজের ডিভাইসেই চলে।">
+<meta name="theme-color" content="#c8371e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;600&family=Noto+Nastaliq+Urdu&family=Schibsted+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#221f1c);--ink:light-dark(#141210,#f1ede7);--mute:light-dark(#5e5850,#a8a097);--line:light-dark(#d4cfc7,#3a3530);--acc:#c8371e;--accInk:#fff;--hi:light-dark(#fbe3dc,#3d1d15)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hind Siliguri","Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Schibsted Grotesk","Hind Siliguri",sans-serif;line-height:1.1;margin:0}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 14px}
+button.pri{background:var(--acc);color:var(--accInk);border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+select,input[type=search]{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 10px;width:100%}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+[hidden]{display:none!important}
+:lang(ar),:lang(fa){font-family:"Noto Naskh Arabic",serif;font-size:1.15em}
+:lang(ur){font-family:"Noto Nastaliq Urdu",serif;line-height:2.1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--acc);color:#fff}
+header .wrap{display:flex;align-items:center;gap:12px;padding-block:14px;flex-wrap:wrap}
+header h1{font-size:clamp(26px,4vw,36px)}
+header p{margin:0;opacity:.9;flex:1 1 260px}
+header button{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
+</style>
+<header><div class="wrap">
+  <h1>শ্রুতি</h1>
+  <p>ভিডিও দিন, কথাগুলো লেখা হয়ে আসবে। পুরোটাই আপনার ডিভাইসে চলে, কোনো খরচ নেই।</p>
+  <button id="histBtn">সংরক্ষিত কাজ</button>
+</div></header>
+
+<style>
+main{padding-block:18px 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:960px){main{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}.left{position:sticky;top:12px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;cursor:pointer}
+.drop.over{border-color:var(--acc);background:var(--hi)}
+.drop b{display:block;font-size:19px}
+.drop small{color:var(--mute)}
+.grid2{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));margin-top:14px}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.chk{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:block}
+.bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+#status{margin:8px 0 0;font-size:15px;color:var(--mute)}
+.badge{display:inline-block;font-size:13px;padding:2px 8px;border-radius:20px;background:var(--hi);color:var(--ink);margin-inline-start:6px}
+.fname{font-weight:600;margin:10px 0 0;overflow-wrap:anywhere}
+</style>
+<main class="wrap">
+<section class="left">
+  <div class="card">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="ফাইল বেছে নিন">
+      <b>ভিডিও বা অডিও ফাইল এখানে ছাড়ুন</b>
+      <small>অথবা চাপ দিয়ে বেছে নিন — mp4, webm, mkv, mp3, m4a, wav</small>
+      <input type="file" id="file" accept="video/*,audio/*" hidden>
+    </div>
+    <div class="row">
+      <button id="recBtn">মাইক্রোফোনে রেকর্ড</button>
+      <span id="recTime" class="badge" hidden>00:00</span>
+    </div>
+    <p class="fname" id="fname" hidden></p>
+    <video id="vid" controls playsinline hidden></video>
+    <div class="row" id="playCtl" hidden>
+      <label class="f" style="flex:1 1 120px">গতি
+        <select id="rate"><option value="0.5">০.৫×</option><option value="0.75">০.৭৫×</option><option value="1" selected>১×</option><option value="1.25">১.২৫×</option><option value="1.5">১.৫×</option><option value="2">২×</option></select>
+      </label>
+      <label class="chk"><input type="checkbox" id="follow" checked> লেখা অনুসরণ</label>
+      <label class="chk"><input type="checkbox" id="cc" checked> সাবটাইটেল</label>
+    </div>
+
+    <div class="grid2">
+      <label class="f">ভিডিওর ভাষা<select id="lang"></select></label>
+      <label class="f">মডেল (নির্ভুলতা)<select id="model"></select></label>
+      <label class="f">কাজ<select id="task"><option value="transcribe">যে ভাষায় বলা, সেভাবেই লেখা</option><option value="translate">সরাসরি ইংরেজিতে অনুবাদ</option></select></label>
+      <label class="chk"><input type="checkbox" id="gpu" checked> GPU থাকলে ব্যবহার করো</label>
+    </div>
+    <div class="row">
+      <button class="pri" id="go" disabled>লিপি তৈরি শুরু</button>
+      <button id="stop" hidden>থামাও</button>
+      <span id="dev"></span>
+    </div>
+    <div class="bar"><i id="prog"></i></div>
+    <p id="status">শুরু করতে একটি ফাইল দিন। প্রথমবার মডেল ডাউনলোড হবে, পরে অফলাইনেও চলবে।</p>
+  </div>
+</section>
+
+<style>
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tools input{flex:1 1 200px;width:auto}
+.tools .sz{display:flex;gap:4px}
+.tools .sz button{min-width:44px;padding:0}
+.ex{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#segs{margin-top:14px;display:grid;gap:2px;font-size:var(--fs,18px)}
+.seg{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:10px 8px;border-radius:10px;align-items:start}
+.seg.on{background:var(--hi)}
+.seg .t{font:600 13px/1 "Schibsted Grotesk",sans-serif;min-height:36px;padding:0 8px;color:var(--acc);border-color:transparent;background:transparent;font-variant-numeric:tabular-nums}
+.seg .tx{outline:none;border-radius:6px;padding:2px 4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.seg .tx:focus{box-shadow:0 0 0 2px var(--acc)}
+.seg .tr{color:var(--mute);font-size:.9em;margin-top:4px;padding:0 4px;white-space:pre-wrap}
+.seg .lp{min-height:36px;min-width:44px;padding:0;font-size:13px;border-color:transparent;background:transparent;color:var(--mute)}
+.seg .lp.act{color:var(--accInk);background:var(--acc)}
+.empty{color:var(--mute);text-align:center;padding:40px 10px}
+.empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+.langs{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:12px}
+.langs span{border:1px solid var(--line);border-radius:20px;padding:2px 10px;font-size:14px}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+</style>
+<section class="card">
+  <div class="tools">
+    <h2 style="font-size:22px;flex:1 1 100%">লেখা</h2>
+    <input type="search" id="q" placeholder="লেখার ভেতরে খুঁজুন…" aria-label="খুঁজুন">
+    <div class="sz"><button id="fsm" aria-label="লেখা ছোট">অ−</button><button id="fsp" aria-label="লেখা বড়">অ+</button></div>
+  </div>
+  <div class="ex">
+    <button id="trBtn" disabled>অনুবাদ করো…</button>
+    <button id="srt" disabled>.srt</button>
+    <button id="vtt" disabled>.vtt</button>
+    <button id="txt" disabled>.txt</button>
+    <button id="copy" disabled>কপি</button>
+  </div>
+  <p class="note">লেখার যেকোনো লাইনে চাপ দিয়ে ভুল ঠিক করতে পারবেন — নিজে থেকেই সংরক্ষণ হয়। সময়ে চাপ দিলে ভিডিও সেখানে যাবে; ⟲ চাপলে ওই লাইন বারবার বাজবে।</p>
+  <div id="segs">
+    <div class="empty"><b>এখনো কোনো লেখা নেই</b>ফাইল দিয়ে "লিপি তৈরি শুরু" চাপুন।
+      <div class="langs"><span lang="ar">العربية</span><span>বাংলা</span><span>English</span><span lang="ur">اردو</span><span lang="fa">فارسی</span><span>Türkçe</span><span>Français</span><span>中文</span><span>日本語</span></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<style>
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);padding:18px;width:min(520px,94vw)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h2{font-size:22px;margin-bottom:10px}
+.hist{display:grid;gap:8px;max-height:60vh;overflow:auto}
+.hi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px}
+.hi button.o{text-align:start;border:0;background:transparent;padding:0 4px}
+.hi small{display:block;color:var(--mute)}
+</style>
+<dialog id="trDlg">
+  <h2>অনুবাদ</h2>
+  <p class="note" style="margin-top:0">প্রতিটি লাইনের নিচে অনুবাদ বসবে। প্রথমবার অনুবাদ মডেল (বড়, কয়েকশো MB) একবারই ডাউনলোড হবে।</p>
+  <div class="grid2">
+    <label class="f">মূল ভাষা<select id="trSrc"></select></label>
+    <label class="f">যে ভাষায় অনুবাদ<select id="trTgt"></select></label>
+  </div>
+  <div class="row"><button class="pri" id="trGo">শুরু করো</button><button id="trClear">অনুবাদ মুছে ফেলো</button><button id="trX">বন্ধ</button></div>
+</dialog>
+<dialog id="histDlg">
+  <h2>সংরক্ষিত কাজ</h2>
+  <div class="hist" id="hist"></div>
+  <div class="row"><button id="histX">বন্ধ</button></div>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

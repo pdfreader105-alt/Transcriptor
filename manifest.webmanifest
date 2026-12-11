@@ -1,0 +1,30 @@
+{
+  "name": "শ্রুতি — বহুভাষিক ভিডিও লিপি",
+  "short_name": "শ্রুতি",
+  "description": "ভিডিও/অডিও থেকে আরবি, বাংলা, ইংরেজি, উর্দু, ফার্সি, তুর্কি, ফরাসি, চাইনিজ ও জাপানি লেখা — ফ্রি ও অফলাইন",
+  "lang": "bn",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e7e4df",
+  "theme_color": "#c8371e",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
