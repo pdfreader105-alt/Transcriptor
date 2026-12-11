@@ -10,6 +10,14 @@ async function hasWebGPU() {
   try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch { return false; }
 }
 
+// মডেলটি আগে থেকে ব্রাউজারে সংরক্ষিত আছে কিনা
+async function isCached(model) {
+  try {
+    const c = await caches.open('transformers-cache');
+    return (await c.keys()).some(r => r.url.includes('/' + model + '/'));
+  } catch { return false; }
+}
+
 const onProgress = kind => p => {
   if (p.status === 'progress') postMessage({ type: 'dl', kind, file: p.file, loaded: p.loaded, total: p.total });
 };
@@ -20,7 +28,7 @@ async function getASR(model, wantGPU) {
   if (asr && asrKey === key) return asr;
   if (asr?.dispose) { try { await asr.dispose(); } catch {} }
   asr = null;
-  postMessage({ type: 'loading', kind: 'asr' });
+  postMessage({ type: 'loading', kind: 'asr', cached: await isCached(model) });
   const opts = gpu
     ? { device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' } }
     : { device: 'wasm', dtype: 'q8' };
@@ -78,7 +86,7 @@ async function transcribe(m) {
 async function translate(m) {
   cancel = false;
   if (!mt) {
-    postMessage({ type: 'loading', kind: 'mt' });
+    postMessage({ type: 'loading', kind: 'mt', cached: await isCached('Xenova/nllb-200-distilled-600M') });
     mt = await pipeline('translation', 'Xenova/nllb-200-distilled-600M', { dtype: 'q8', progress_callback: onProgress('mt') });
   }
   postMessage({ type: 'ready' });

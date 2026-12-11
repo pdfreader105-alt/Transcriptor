@@ -73,12 +73,19 @@ function endBusy() {
   $('#go').disabled = !cur?.media; $('#stop').hidden = true; refreshButtons();
 }
 
+let fromCache = false;
 const handlers = {
-  loading: m => setStatus(m.kind === 'mt' ? 'অনুবাদ মডেল প্রস্তুত হচ্ছে…' : 'লিপি-মডেল প্রস্তুত হচ্ছে…'),
+  loading: m => {
+    fromCache = !!m.cached;
+    setStatus(fromCache ? 'সংরক্ষিত মডেল খোলা হচ্ছে — ইন্টারনেট খরচ হচ্ছে না…' : (m.kind === 'mt' ? 'অনুবাদ মডেল প্রস্তুত হচ্ছে…' : 'লিপি-মডেল প্রস্তুত হচ্ছে…'));
+  },
   dl: m => {
     dl.set(m.file, { l: m.loaded || 0, t: m.total || 0 });
     let l = 0, t = 0; for (const v of dl.values()) { l += v.l; t += v.t; }
-    if (t) { setProg(l / t); setStatus(`মডেল ডাউনলোড হচ্ছে… ${bnNum((l / 1048576).toFixed(0))} / ${bnNum((t / 1048576).toFixed(0))} MB (শুধু প্রথমবার)`); }
+    if (!t) return;
+    setProg(l / t);
+    const mb = `${bnNum((l / 1048576).toFixed(0))} / ${bnNum((t / 1048576).toFixed(0))} MB`;
+    setStatus(fromCache ? `সংরক্ষিত মডেল মেমরিতে তোলা হচ্ছে… ${mb} (ডাউনলোড নয়)` : `মডেল ডাউনলোড হচ্ছে… ${mb} — একবারই লাগবে`);
   },
   device: m => { $('#dev').innerHTML = ''; const b = document.createElement('span'); b.className = 'badge'; b.textContent = m.gpu ? 'GPU চলছে' : 'CPU চলছে (ধীর)'; $('#dev').append(b); },
   ready: () => { setProg(0); startedAt = performance.now(); setStatus(busy === 'tr' ? 'অনুবাদ চলছে…' : 'শোনা হচ্ছে ও লেখা হচ্ছে…'); },
@@ -89,7 +96,7 @@ const handlers = {
     setStatus(`লেখা হচ্ছে… ${bnNum(Math.round(f * 100))}%` + (left > 5 ? ` — আনুমানিক আর ${bnNum(fmtDur(left))} বাকি` : ''));
     render(); refreshTrack();
   },
-  done: () => { setProg(1); setStatus(`শেষ! মোট ${bnNum(cur.segs.length)}টি লাইন। লেখা সংরক্ষিত হয়েছে।`); save(); endBusy(); },
+  done: () => { markSaved(); setProg(1); setStatus(`শেষ! মোট ${bnNum(cur.segs.length)}টি লাইন। লেখা সংরক্ষিত হয়েছে।`); save(); endBusy(); },
   tr: m => {
     cur.segs[m.i].tr = m.text; setProg((m.i + 1) / m.total);
     setStatus(`অনুবাদ চলছে… ${bnNum(m.i + 1)} / ${bnNum(m.total)}`);
@@ -308,7 +315,7 @@ async function save() {
 }
 
 const histDlg = $('#histDlg');
-$('#histBtn').onclick = async () => { await drawHist(); histDlg.showModal(); };
+$('#histBtn').onclick = async () => { await Promise.all([drawHist(), drawStore()]); histDlg.showModal(); };
 $('#histX').onclick = () => histDlg.close();
 async function drawHist() {
   const box = $('#hist'); box.innerHTML = '';
@@ -343,6 +350,48 @@ function ask(msg, over) {
     d.showModal();
   });
 }
+
+// ---------- মডেল ও জায়গা ----------
+const MT_ID = 'Xenova/nllb-200-distilled-600M';
+const ALL_MODELS = [...MODELS, [MT_ID, 'অনুবাদ মডেল (NLLB)']];
+async function cachedIds() {
+  try {
+    const keys = await (await caches.open('transformers-cache')).keys();
+    return new Set(ALL_MODELS.map(m => m[0]).filter(id => keys.some(r => r.url.includes('/' + id + '/'))));
+  } catch { return new Set(); }
+}
+// মডেলের তালিকায় "✓ সংরক্ষিত" চিহ্ন
+async function markSaved() {
+  const have = await cachedIds(), sel = $('#model');
+  [...sel.options].forEach(o => { const m = MODELS.find(x => x[0] === o.value); o.textContent = m[1] + (have.has(o.value) ? ' ✓ সংরক্ষিত' : ''); });
+}
+// ব্রাউজার যেন জায়গা কমলে মডেল মুছে না দেয়
+async function askPersist() {
+  try { return navigator.storage?.persisted && ((await navigator.storage.persisted()) || (await navigator.storage.persist())); } catch { return false; }
+}
+async function drawStore() {
+  const box = $('#store'); box.innerHTML = '';
+  const have = await cachedIds(), kept = await askPersist();
+  let est = null; try { est = await navigator.storage.estimate(); } catch {}
+  const p = document.createElement('p'); p.className = 'note';
+  p.textContent = (est ? `ব্যবহৃত জায়গা: ${bnNum((est.usage / 1048576).toFixed(0))} MB। ` : '') +
+    (kept ? 'স্থায়ী সংরক্ষণ চালু — ব্রাউজার নিজে থেকে মডেল মুছবে না।' : 'স্থায়ী সংরক্ষণ পাওয়া যায়নি — অ্যাপটি "Add to Home screen" করে ইনস্টল করলে সাধারণত চালু হয়।');
+  box.append(p);
+  if (!have.size) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'এখনো কোনো মডেল সংরক্ষিত নেই।'; box.append(n); return; }
+  for (const [id, label] of ALL_MODELS) {
+    if (!have.has(id)) continue;
+    const r = document.createElement('div'); r.className = 'hi';
+    const t = document.createElement('span'); t.textContent = '✓ ' + label;
+    const d = document.createElement('button'); d.textContent = 'মুছুন';
+    d.onclick = async () => {
+      if (!(await ask(`"${label}" মুছে ফেললে পরেরবার আবার ডাউনলোড লাগবে। মুছবেন?`, histDlg))) return;
+      try { const c = await caches.open('transformers-cache'); for (const k of await c.keys()) if (k.url.includes('/' + id + '/')) await c.delete(k); } catch {}
+      drawStore(); markSaved();
+    };
+    r.append(t, d); box.append(r);
+  }
+}
+askPersist(); markSaved();
 
 // ---------- অফলাইন (PWA) ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
