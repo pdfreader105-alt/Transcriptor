@@ -54,6 +54,8 @@ $('#gpu').checked = pref.get('gpu', true);
 const fs = () => document.documentElement.style.setProperty('--fs', pref.get('fs', 18) + 'px'); fs();
 for (const id of ['lang', 'model', 'task']) $('#' + id).onchange = e => pref.set(id, e.target.value);
 $('#gpu').onchange = e => pref.set('gpu', e.target.checked);
+for (const id of ['autoTxt', 'txtTime']) { $('#' + id).checked = pref.get(id, true); $('#' + id).onchange = e => pref.set(id, e.target.checked); }
+$('#title').oninput = e => { if (!cur) return; cur.title = e.target.value; saveSoon(); };
 $('#fsm').onclick = () => { pref.set('fs', Math.max(13, pref.get('fs', 18) - 2)); fs(); };
 $('#fsp').onclick = () => { pref.set('fs', Math.min(34, pref.get('fs', 18) + 2)); fs(); };
 
@@ -96,7 +98,12 @@ const handlers = {
     setStatus(`লেখা হচ্ছে… ${bnNum(Math.round(f * 100))}%` + (left > 5 ? ` — আনুমানিক আর ${bnNum(fmtDur(left))} বাকি` : ''));
     render(); refreshTrack();
   },
-  done: () => { markSaved(); setProg(1); setStatus(`শেষ! মোট ${bnNum(cur.segs.length)}টি লাইন। লেখা সংরক্ষিত হয়েছে।`); save(); endBusy(); },
+  done: () => {
+    markSaved(); setProg(1); save(); endBusy();
+    const auto = $('#autoTxt').checked && cur.segs.length;
+    if (auto) download(toTXT(), '.txt', 'text/plain');
+    setStatus(`শেষ! মোট ${bnNum(cur.segs.length)}টি লাইন। লেখা সংরক্ষিত হয়েছে।` + (auto ? ` "${base()}.txt" ডাউনলোড হয়েছে।` : ''));
+  },
   tr: m => {
     cur.segs[m.i].tr = m.text; setProg((m.i + 1) / m.total);
     setStatus(`অনুবাদ চলছে… ${bnNum(m.i + 1)} / ${bnNum(m.total)}`);
@@ -129,11 +136,61 @@ function showMedia() {
   const v = $('#vid');
   if (mediaURL) URL.revokeObjectURL(mediaURL);
   mediaURL = cur.media ? URL.createObjectURL(cur.media) : '';
-  v.src = mediaURL; v.hidden = !mediaURL; $('#playCtl').hidden = !mediaURL;
+  if (mediaURL) v.src = mediaURL; else { v.pause(); v.removeAttribute('src'); v.load(); }
+  v.hidden = !mediaURL;
+  if (cur.youtube && !mediaURL) showYT(cur.youtube); else hideYT();
+  $('#playCtl').hidden = !mediaURL && !cur.youtube;
   v.playbackRate = +$('#rate').value;
   $('#fname').hidden = false; $('#fname').textContent = cur.name;
+  $('#titleBox').hidden = false; $('#title').value = titleOf();
   loopIdx = -1; activeIdx = -1;
 }
+
+// ---------- ইউটিউব লিংক ----------
+const ytId = u => (String(u).match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/) || [])[1] || '';
+// GitHub Pages-এ থাকলে নোটবুকের Colab লিংক নিজে থেকেই তৈরি হয়
+function colabURL() {
+  const u = location.hostname.match(/^([\w-]+)\.github\.io$/), repo = location.pathname.split('/').filter(Boolean)[0];
+  return u && repo ? `https://colab.research.google.com/github/${u[1]}/${repo}/blob/main/shruti_youtube.ipynb` : '';
+}
+const cURL = colabURL();
+$('#colabGo').href = cURL || 'https://colab.research.google.com/';
+$('#colabGo').onclick = async () => {
+  const link = $('#ytUrl').value.trim();
+  if (link) { try { await navigator.clipboard.writeText(link); } catch {} }
+  setStatus((link ? 'লিংক কপি হয়েছে। ' : '') + (cURL
+    ? 'Colab-এ YOUTUBE_LINKS ঘরে লিংক পেস্ট করে ▶ চাপুন। শেষ হলে .shruti.json ফাইলটি এখানে "লিপি ফাইল খুলুন" দিয়ে খুলুন।'
+    : 'Colab খুলছে। File → Upload notebook দিয়ে shruti_youtube.ipynb ফাইলটি দিন, তারপর লিংক বসিয়ে ▶ চাপুন।'));
+};
+$('#ytPreview').onclick = () => {
+  if (busy) return;
+  const link = $('#ytUrl').value.trim(), id = ytId(link);
+  if (!id) { setStatus('এটি সঠিক ইউটিউব ভিডিও লিংক মনে হচ্ছে না।'); return; }
+  cur = { id: 'yt-' + id + '-' + Date.now().toString(36), name: 'YouTube ' + id, created: Date.now(), lang: '', segs: [], media: null, youtube: id, url: link };
+  showMedia(); render(); refreshButtons(); $('#go').disabled = true;
+  setStatus('ভিডিও দেখানো হচ্ছে। লিপির জন্য "Colab-এ লিপি তৈরি করুন" চাপুন।');
+};
+
+// Colab-এর .shruti.json (বা অ্যাপের নিজের) লিপি ফাইল খোলা
+$('#impBtn').onclick = () => $('#impFile').click();
+$('#impFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f || busy) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!Array.isArray(d.segs)) throw new Error();
+    cur = {
+      id: d.youtube ? 'yt-' + d.youtube : Date.now().toString(36),
+      name: String(d.name || d.title || f.name), title: String(d.title || ''),
+      lang: NLLB[d.lang] ? d.lang : '', model: d.model ? String(d.model) : '', task: d.task === 'translate' ? 'translate' : 'transcribe',
+      youtube: /^[\w-]{11}$/.test(d.youtube || '') ? d.youtube : '', url: String(d.url || ''),
+      duration: +d.duration || 0, created: +d.created || Date.now(), media: null,
+      segs: d.segs.map(s => ({ start: +s.start || 0, end: +s.end || 0, text: String(s.text || ''), ...(s.tr ? { tr: String(s.tr) } : {}) })),
+    };
+    showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = true; save();
+    setStatus(`খোলা হয়েছে: ${bnNum(cur.segs.length)}টি লাইন` + (cur.youtube ? ' — ইউটিউব ভিডিওর সাথে মিলিয়ে চলবে।' : '।'));
+  } catch { setStatus('এই ফাইলটি শ্রুতির লিপি ফাইল নয়।'); }
+};
 
 // ---------- মাইক্রোফোনে রেকর্ড ----------
 let rec = null, recTimer = 0;
@@ -233,14 +290,49 @@ function refreshButtons() {
   for (const id of ['srt', 'vtt', 'txt', 'copy', 'trBtn']) $('#' + id).disabled = !has;
 }
 
-// ---------- প্লেয়ার ----------
+// ---------- প্লেয়ার (নিজের ভিডিও অথবা ইউটিউব) ----------
 const vid = $('#vid');
-function seek(i) { const s = cur.segs[i]; vid.currentTime = s.start + 0.01; vid.play().catch(() => {}); }
-$('#rate').onchange = e => { vid.playbackRate = +e.target.value; };
-vid.ontimeupdate = () => {
+let yt = null, ytReady = false, ytTimer = 0;
+const P = {
+  isYT: () => !!(cur?.youtube && !cur.media && yt && ytReady),
+  time() { return this.isYT() ? yt.getCurrentTime() : vid.currentTime; },
+  set(t) { if (this.isYT()) yt.seekTo(t, true); else vid.currentTime = t; },
+  play() { if (this.isYT()) yt.playVideo(); else vid.play().catch(() => {}); },
+  rate(r) { if (this.isYT()) yt.setPlaybackRate(r); else vid.playbackRate = r; },
+  dur() { const d = this.isYT() ? yt.getDuration() : vid.duration; return isFinite(d) && d > 0 ? d : 0; },
+};
+function loadYTApi() {
+  if (window.YT?.Player) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { prev?.(); res(); };
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => rej(new Error('ইউটিউব প্লেয়ার লোড হয়নি — ইন্টারনেট সংযোগ দেখুন।'));
+    document.head.append(s);
+  });
+}
+async function showYT(id) {
+  $('#ytBox').hidden = false;
+  try { await loadYTApi(); } catch (e) { setStatus(e.message); return; }
+  if (yt && ytReady) { yt.cueVideoById(id); }
+  else if (!yt) {
+    yt = new YT.Player('ytPlayer', {
+      videoId: id, width: '100%', height: '100%',
+      playerVars: { playsinline: 1, rel: 0, modestbranding: 1 },
+      events: { onReady: () => { ytReady = true; yt.setPlaybackRate(+$('#rate').value); if (cur?.youtube && cur.youtube !== id) yt.cueVideoById(cur.youtube); } },
+    });
+  }
+  clearInterval(ytTimer);
+  ytTimer = setInterval(() => { if (P.isYT() && yt.getPlayerState?.() === 1) onTime(yt.getCurrentTime()); }, 250);
+}
+function hideYT() { $('#ytBox').hidden = true; clearInterval(ytTimer); if (yt && ytReady) yt.pauseVideo(); }
+
+function seek(i) { const s = cur.segs[i]; P.set(s.start + 0.01); P.play(); }
+$('#rate').onchange = e => P.rate(+e.target.value);
+vid.ontimeupdate = () => { if (!P.isYT()) onTime(vid.currentTime); };
+function onTime(t) {
   if (!cur?.segs.length) return;
-  const t = vid.currentTime;
-  if (loopIdx >= 0) { const s = cur.segs[loopIdx]; if (t >= s.end || t < s.start - 0.5) { vid.currentTime = s.start; return; } }
+  if (loopIdx >= 0) { const s = cur.segs[loopIdx]; if (t >= s.end || t < s.start - 0.5) { P.set(s.start); return; } }
   let i = cur.segs.findIndex(s => t >= s.start && t < s.end);
   if (i === activeIdx) return;
   document.querySelector('.seg.on')?.classList.remove('on');
@@ -269,8 +361,28 @@ const ts = (t, sep) => { const ms = Math.round(t * 1000); return `${pad(Math.flo
 const line = s => s.text + (s.tr ? '\n' + s.tr : '');
 const toSRT = () => cur.segs.map((s, i) => `${i + 1}\n${ts(s.start, ',')} --> ${ts(s.end, ',')}\n${line(s)}\n`).join('\n');
 const toVTT = () => 'WEBVTT\n\n' + cur.segs.map(s => `${ts(s.start, '.')} --> ${ts(s.end, '.')}\n${line(s)}\n`).join('\n');
-const toTXT = () => cur.segs.map(s => `[${fmt(s.start)}] ${s.text}` + (s.tr ? `\n        ${s.tr}` : '')).join('\n');
-const base = () => (cur.name || 'shruti').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|&#']/g, ' ').trim() || 'shruti';
+const titleOf = () => (cur.title || (cur.name || 'শিরোনামহীন').replace(/\.[^.]+$/, '')).trim();
+const modelName = id => { const m = MODELS.find(x => x[0] === id); return m ? m[1].split(' — ')[0] : id; };
+function toTXT() {
+  const hr = '════════════════════════════════════════';
+  const dur = cur.duration || P.dur() || (cur.segs.at(-1)?.end ?? 0);
+  const withTime = $('#txtTime').checked;
+  const head = [
+    hr,
+    'শিরোনাম: ' + titleOf(),
+    hr,
+    'ভাষা: ' + (cur.task === 'translate' ? 'ইংরেজি অনুবাদ' : langName(cur.lang)) + (cur.trLang ? ` (সাথে ${langName(cur.trLang)} অনুবাদ)` : ''),
+    'সময়কাল: ' + bnNum(fmt(dur)),
+    'মোট লাইন: ' + bnNum(cur.segs.length),
+    'তারিখ: ' + new Date(cur.updated || Date.now()).toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' }),
+    ...(cur.model ? ['মডেল: ' + modelName(cur.model)] : []),
+    cur.youtube ? 'ইউটিউব: ' + (cur.url || 'https://www.youtube.com/watch?v=' + cur.youtube) : 'মূল ফাইল: ' + (cur.name || ''),
+    hr, '', '',
+  ];
+  const body = cur.segs.map(s => (withTime ? `[${fmt(s.start)}] ` : '') + s.text + (s.tr ? `\n${withTime ? '        ' : '    '}→ ${s.tr}` : ''));
+  return head.join('\n') + body.join(withTime ? '\n' : '\n\n') + '\n\n' + hr + '\nশেষ\n';
+}
+const base = () => (titleOf() || 'shruti').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|&#']/g, ' ').trim() || 'shruti';
 function download(text, ext, type) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: type + ';charset=utf-8' }));
@@ -327,7 +439,7 @@ async function drawHist() {
     const o = document.createElement('button'); o.className = 'o';
     o.textContent = p.name;
     const sm = document.createElement('small');
-    sm.textContent = `${langName(p.lang)} · ${bnNum(p.segs.length)} লাইন · ${new Date(p.updated || p.created).toLocaleDateString('bn-BD')}` + (p.media ? '' : ' · ভিডিও ছাড়া');
+    sm.textContent = `${langName(p.lang)} · ${bnNum(p.segs.length)} লাইন · ${new Date(p.updated || p.created).toLocaleDateString('bn-BD')}` + (p.media ? '' : p.youtube ? ' · ইউটিউব' : ' · ভিডিও ছাড়া');
     o.append(sm);
     o.onclick = () => { if (busy) return; cur = p; showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = !cur.media; histDlg.close(); setStatus('খোলা হয়েছে: ' + p.name); };
     const d = document.createElement('button'); d.textContent = 'মুছুন';

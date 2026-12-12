@@ -47,7 +47,13 @@ header button{background:transparent;color:#fff;border-color:rgba(255,255,255,.6
 
 <style>
 main{padding-block:18px 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
-@media(min-width:960px){main{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}.left{position:sticky;top:12px}}
+@media(min-width:960px){main{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}}
+.left{display:grid;gap:18px}
+.yt h2{font-size:20px}
+.yt input{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 10px;width:100%;margin-top:6px}
+a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;text-decoration:none;border:1px solid var(--acc);background:var(--acc);color:var(--accInk);font-weight:700}
+#ytBox{aspect-ratio:16/9;width:100%;border-radius:12px;overflow:hidden;background:#000;margin-top:10px}
+#ytBox iframe{width:100%;height:100%;border:0;display:block}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
 .drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;cursor:pointer}
 .drop.over{border-color:var(--acc);background:var(--hi)}
@@ -78,7 +84,11 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
       <span id="recTime" class="badge" hidden>00:00</span>
     </div>
     <p class="fname" id="fname" hidden></p>
+    <label class="f" id="titleBox" hidden style="margin-top:10px">ভিডিওর শিরোনাম (TXT ফাইলে এটাই থাকবে)
+      <input type="text" id="title" style="border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 10px;width:100%" dir="auto">
+    </label>
     <video id="vid" controls playsinline hidden></video>
+    <div id="ytBox" hidden><div id="ytPlayer"></div></div>
     <div class="row" id="playCtl" hidden>
       <label class="f" style="flex:1 1 120px">গতি
         <select id="rate"><option value="0.5">০.৫×</option><option value="0.75">০.৭৫×</option><option value="1" selected>১×</option><option value="1.25">১.২৫×</option><option value="1.5">১.৫×</option><option value="2">২×</option></select>
@@ -92,6 +102,8 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
       <label class="f">মডেল (নির্ভুলতা)<select id="model"></select></label>
       <label class="f">কাজ<select id="task"><option value="transcribe">যে ভাষায় বলা, সেভাবেই লেখা</option><option value="translate">সরাসরি ইংরেজিতে অনুবাদ</option></select></label>
       <label class="chk"><input type="checkbox" id="gpu" checked> GPU থাকলে ব্যবহার করো</label>
+      <label class="chk"><input type="checkbox" id="autoTxt" checked> শেষ হলে TXT নিজে থেকেই ডাউনলোড</label>
+      <label class="chk"><input type="checkbox" id="txtTime" checked> TXT-এ সময় (টাইমস্ট্যাম্প) রাখো</label>
     </div>
     <div class="row">
       <button class="pri" id="go" disabled>লিপি তৈরি শুরু</button>
@@ -100,6 +112,21 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
     </div>
     <div class="bar"><i id="prog"></i></div>
     <p id="status">শুরু করতে একটি ফাইল দিন। প্রথমবার মডেল ডাউনলোড হবে, পরে অফলাইনেও চলবে।</p>
+  </div>
+
+  <div class="card yt">
+    <h2>ইউটিউব লিংক থেকে লিপি</h2>
+    <p class="note">১০ ঘণ্টা পর্যন্ত লম্বা ভিডিওও Google Colab-এর ফ্রি GPU-তে লেখা হয়। লিংক দিয়ে নিচের বোতাম চাপুন — লিংক কপি হবে আর Colab খুলবে। সেখানে লিংক বসিয়ে ▶ চাপুন। শেষ হলে শিরোনামসহ TXT আর একটি .shruti.json ফাইল পাবেন।</p>
+    <input type="url" id="ytUrl" placeholder="https://www.youtube.com/watch?v=…" aria-label="ইউটিউব লিংক">
+    <div class="row">
+      <a class="btn pri" id="colabGo" href="https://colab.research.google.com/" target="_blank" rel="noopener">Colab-এ লিপি তৈরি করুন</a>
+      <button id="ytPreview">ভিডিও দেখুন</button>
+    </div>
+    <div class="row">
+      <button id="impBtn">লিপি ফাইল খুলুন (.json)</button>
+      <input type="file" id="impFile" accept=".json,application/json" hidden>
+    </div>
+    <p class="note">.shruti.json খুললে ইউটিউব ভিডিও এখানে চলবে আর লেখা তার সাথে মিলে এগোবে — গতি কমানো, লাইন বারবার বাজানো, অনুবাদ সবই কাজ করবে।</p>
   </div>
 </section>
 
