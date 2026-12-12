@@ -1,5 +1,5 @@
 // শ্রুতি — অফলাইন ক্যাশ
-const V = 'shruti-v6', CDN = 'shruti-cdn';
+const V = 'shruti-v7', CDN = 'shruti-cdn';
 const SHELL = ['./', './index.html', './app.js', './worker.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './shruti_youtube.ipynb'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

@@ -3,9 +3,9 @@ const $ = s => document.querySelector(s);
 
 const LANGS = [
   ['', 'স্বয়ংক্রিয় শনাক্ত'], ['ar', 'আরবি'], ['bn', 'বাংলা'], ['en', 'ইংরেজি'], ['ur', 'উর্দু'],
-  ['fa', 'ফার্সি'], ['tr', 'তুর্কি'], ['fr', 'ফরাসি'], ['zh', 'চাইনিজ'], ['ja', 'জাপানি'],
+  ['fa', 'ফার্সি'], ['hi', 'হিন্দি'], ['tr', 'তুর্কি'], ['fr', 'ফরাসি'], ['zh', 'চাইনিজ'], ['ja', 'জাপানি'],
 ];
-const NLLB = { ar: 'arb_Arab', bn: 'ben_Beng', en: 'eng_Latn', ur: 'urd_Arab', fa: 'pes_Arab', tr: 'tur_Latn', fr: 'fra_Latn', zh: 'zho_Hans', ja: 'jpn_Jpan' };
+const NLLB = { ar: 'arb_Arab', bn: 'ben_Beng', en: 'eng_Latn', ur: 'urd_Arab', fa: 'pes_Arab', hi: 'hin_Deva', tr: 'tur_Latn', fr: 'fra_Latn', zh: 'zho_Hans', ja: 'jpn_Jpan' };
 const MODELS = [
   ['onnx-community/whisper-tiny', 'Tiny — সবচেয়ে দ্রুত, কম নির্ভুল'],
   ['onnx-community/whisper-base', 'Base — দ্রুত'],
