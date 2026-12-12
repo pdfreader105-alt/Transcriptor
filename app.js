@@ -1,19 +1,12 @@
 // শ্রুতি — মূল অ্যাপ
+import { t, num, langName, locale, setUI, ui, UI_LANGS, VIDEO_LANGS, applyStatic } from './i18n.js';
 const $ = s => document.querySelector(s);
-
-const LANGS = [
-  ['', 'স্বয়ংক্রিয় শনাক্ত'], ['ar', 'আরবি'], ['bn', 'বাংলা'], ['en', 'ইংরেজি'], ['ur', 'উর্দু'],
-  ['fa', 'ফার্সি'], ['hi', 'হিন্দি'], ['tr', 'তুর্কি'], ['fr', 'ফরাসি'], ['zh', 'চাইনিজ'], ['ja', 'জাপানি'],
-];
 const NLLB = { ar: 'arb_Arab', bn: 'ben_Beng', en: 'eng_Latn', ur: 'urd_Arab', fa: 'pes_Arab', hi: 'hin_Deva', tr: 'tur_Latn', fr: 'fra_Latn', zh: 'zho_Hans', ja: 'jpn_Jpan' };
 const MODELS = [
-  ['onnx-community/whisper-tiny', 'Tiny — সবচেয়ে দ্রুত, কম নির্ভুল'],
-  ['onnx-community/whisper-base', 'Base — দ্রুত'],
-  ['onnx-community/whisper-small', 'Small — ভারসাম্যপূর্ণ (প্রস্তাবিত)'],
-  ['onnx-community/whisper-large-v3-turbo', 'Large v3 Turbo — সবচেয়ে নির্ভুল (GPU দরকার)'],
+  ['onnx-community/whisper-tiny', 'm_tiny'], ['onnx-community/whisper-base', 'm_base'],
+  ['onnx-community/whisper-small', 'm_small'], ['onnx-community/whisper-large-v3-turbo', 'm_turbo'],
 ];
-const langName = c => (LANGS.find(l => l[0] === c) || [, 'স্বয়ংক্রিয়'])[1];
-const bnNum = s => String(s).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+const bnNum = num;
 
 // ---------- সংরক্ষণ (IndexedDB) ----------
 const DB = (() => {
@@ -46,9 +39,11 @@ let cur = null, busy = '', loopIdx = -1, activeIdx = -1, startedAt = 0, mediaURL
 const dl = new Map();
 
 // ---------- ফর্ম পূরণ ----------
-const fill = (sel, arr, val) => { sel.innerHTML = ''; for (const [v, t] of arr) sel.add(new Option(t, v)); if (val != null) sel.value = val; };
-fill($('#lang'), LANGS, pref.get('lang', ''));
-fill($('#model'), MODELS, pref.get('model', 'onnx-community/whisper-small'));
+const fill = (sel, arr, val) => { const keep = val ?? sel.value; sel.innerHTML = ''; for (const [v, x] of arr) sel.add(new Option(x, v)); if (keep != null && keep !== '') sel.value = keep; else if (val === '') sel.value = ''; };
+const langOpts = (withAuto = true) => VIDEO_LANGS.filter(c => withAuto || c).map(c => [c, langName(c)]);
+const modelOpts = () => MODELS.map(([id, k]) => [id, t(k)]);
+fill($('#lang'), langOpts(), pref.get('lang', ''));
+fill($('#model'), modelOpts(), pref.get('model', 'onnx-community/whisper-small'));
 $('#task').value = pref.get('task', 'transcribe');
 $('#gpu').checked = pref.get('gpu', true);
 const fs = () => document.documentElement.style.setProperty('--fs', pref.get('fs', 18) + 'px'); fs();
@@ -62,7 +57,7 @@ $('#fsp').onclick = () => { pref.set('fs', Math.min(34, pref.get('fs', 18) + 2))
 // ---------- worker ----------
 const worker = new Worker('worker.js', { type: 'module' });
 worker.onmessage = ({ data: m }) => handlers[m.type]?.(m);
-worker.onerror = e => { e.preventDefault?.(); setStatus('মডেল-লাইব্রেরি লোড হয়নি। প্রথমবার ইন্টারনেট লাগবে, আর পাতাটি https (যেমন GitHub Pages) বা localhost থেকে খুলতে হবে।'); endBusy(); };
+worker.onerror = e => { e.preventDefault?.(); setStatus(t('err_worker')); endBusy(); };
 
 const setStatus = t => { $('#status').textContent = t; };
 const setProg = f => { $('#prog').style.width = Math.round(Math.min(1, Math.max(0, f)) * 100) + '%'; };
@@ -79,7 +74,7 @@ let fromCache = false;
 const handlers = {
   loading: m => {
     fromCache = !!m.cached;
-    setStatus(fromCache ? 'সংরক্ষিত মডেল খোলা হচ্ছে — ইন্টারনেট খরচ হচ্ছে না…' : (m.kind === 'mt' ? 'অনুবাদ মডেল প্রস্তুত হচ্ছে…' : 'লিপি-মডেল প্রস্তুত হচ্ছে…'));
+    setStatus(t(fromCache ? 'st_cache_open' : m.kind === 'mt' ? 'st_mt_prep' : 'st_asr_prep'));
   },
   dl: m => {
     dl.set(m.file, { l: m.loaded || 0, t: m.total || 0 });
@@ -87,36 +82,36 @@ const handlers = {
     if (!t) return;
     setProg(l / t);
     const mb = `${bnNum((l / 1048576).toFixed(0))} / ${bnNum((t / 1048576).toFixed(0))} MB`;
-    setStatus(fromCache ? `সংরক্ষিত মডেল মেমরিতে তোলা হচ্ছে… ${mb} (ডাউনলোড নয়)` : `মডেল ডাউনলোড হচ্ছে… ${mb} — একবারই লাগবে`);
+    setStatus(t(fromCache ? 'st_cache_load' : 'st_dl', { mb }));
   },
-  device: m => { $('#dev').innerHTML = ''; const b = document.createElement('span'); b.className = 'badge'; b.textContent = m.gpu ? 'GPU চলছে' : 'CPU চলছে (ধীর)'; $('#dev').append(b); },
-  ready: () => { setProg(0); startedAt = performance.now(); setStatus(busy === 'tr' ? 'অনুবাদ চলছে…' : 'শোনা হচ্ছে ও লেখা হচ্ছে…'); },
+  device: m => { $('#dev').innerHTML = ''; const b = document.createElement('span'); b.className = 'badge'; b.textContent = t(m.gpu ? 'gpu_on' : 'cpu_on'); $('#dev').append(b); },
+  ready: () => { setProg(0); startedAt = performance.now(); setStatus(t(busy === 'tr' ? 'st_tr_run' : 'st_listen')); },
   segments: m => {
     cur.segs.push(...m.segs);
     const f = m.done / m.total; setProg(f);
     const el = (performance.now() - startedAt) / 1000, left = f > 0.02 ? el / f - el : 0;
-    setStatus(`লেখা হচ্ছে… ${bnNum(Math.round(f * 100))}%` + (left > 5 ? ` — আনুমানিক আর ${bnNum(fmtDur(left))} বাকি` : ''));
+    setStatus(t('st_writing', { p: bnNum(Math.round(f * 100)) }) + (left > 5 ? t('st_left', { t: fmtDur(left) }) : ''));
     render(); refreshTrack();
   },
   done: () => {
     markSaved(); setProg(1); save(); endBusy();
     const auto = $('#autoTxt').checked && cur.segs.length;
     if (auto) {
-      download(toTXT(true), ' - সময়সহ.txt', 'text/plain');
-      setTimeout(() => download(toTXT(false), ' - সময় ছাড়া.txt', 'text/plain'), 700);
+      download(toTXT(true), t('suf_t') + '.txt', 'text/plain');
+      setTimeout(() => download(toTXT(false), t('suf_p') + '.txt', 'text/plain'), 700);
     }
-    setStatus(`শেষ! মোট ${bnNum(cur.segs.length)}টি লাইন। লেখা সংরক্ষিত হয়েছে।` + (auto ? ' সময়সহ ও সময় ছাড়া দুটো TXT ডাউনলোড হয়েছে।' : ''));
+    setStatus(t('st_done', { n: bnNum(cur.segs.length) }) + (auto ? t('st_done_dl') : ''));
   },
   tr: m => {
     cur.segs[m.i].tr = m.text; setProg((m.i + 1) / m.total);
-    setStatus(`অনুবাদ চলছে… ${bnNum(m.i + 1)} / ${bnNum(m.total)}`);
+    setStatus(t('st_tr', { i: bnNum(m.i + 1), n: bnNum(m.total) }));
     const row = document.querySelector(`.seg[data-i="${m.i}"]`); if (row) row.replaceWith(rowFor(m.i));
   },
-  trdone: () => { setProg(1); setStatus('অনুবাদ শেষ ও সংরক্ষিত।'); save(); refreshTrack(); endBusy(); },
-  cancelled: () => { setStatus('থামানো হয়েছে। যতটুকু হয়েছে, তা সংরক্ষিত।'); save(); endBusy(); },
-  error: m => { setStatus('সমস্যা: ' + m.message); save(); endBusy(); },
+  trdone: () => { setProg(1); setStatus(t('st_tr_done')); save(); refreshTrack(); endBusy(); },
+  cancelled: () => { setStatus(t('st_cancel')); save(); endBusy(); },
+  error: m => { setStatus(t('st_err', { m: m.message })); save(); endBusy(); },
 };
-$('#stop').onclick = () => { worker.postMessage({ type: 'cancel' }); setStatus('থামানো হচ্ছে… (চলমান অংশটি শেষ হলে থামবে)'); };
+$('#stop').onclick = () => { worker.postMessage({ type: 'cancel' }); setStatus(t('st_stopping')); };
 
 // ---------- ফাইল নেওয়া ----------
 const drop = $('#drop'), fileIn = $('#file');
@@ -129,10 +124,10 @@ drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); const f 
 
 function loadFile(file) {
   if (busy) return;
-  cur = { id: Date.now().toString(36), name: file.name || 'রেকর্ডিং', created: Date.now(), lang: $('#lang').value, segs: [], media: file, type: file.type };
+  cur = { id: Date.now().toString(36), name: file.name || t('rec_name'), created: Date.now(), lang: $('#lang').value, segs: [], media: file, type: file.type };
   showMedia(); render(); refreshButtons();
   $('#go').disabled = false;
-  setStatus(file.size > 500 * 1048576 ? 'ফাইলটি অনেক বড় — ফোনে মেমরি ফুরিয়ে যেতে পারে। পারলে ছোট অংশে ভাগ করে দিন।' : 'প্রস্তুত। ভাষা ও মডেল বেছে "লিপি তৈরি শুরু" চাপুন।');
+  setStatus(t(file.size > 500 * 1048576 ? 'st_big' : 'st_ready'));
 }
 
 function showMedia() {
@@ -161,17 +156,15 @@ $('#colabGo').href = cURL || 'https://colab.research.google.com/';
 $('#colabGo').onclick = async () => {
   const link = $('#ytUrl').value.trim();
   if (link) { try { await navigator.clipboard.writeText(link); } catch {} }
-  setStatus((link ? 'লিংক কপি হয়েছে। ' : '') + (cURL
-    ? 'Colab-এ YOUTUBE_LINKS ঘরে লিংক পেস্ট করে ▶ চাপুন। শেষ হলে .shruti.json ফাইলটি এখানে "লিপি ফাইল খুলুন" দিয়ে খুলুন।'
-    : 'Colab খুলছে। File → Upload notebook দিয়ে shruti_youtube.ipynb ফাইলটি দিন, তারপর লিংক বসিয়ে ▶ চাপুন।'));
+  setStatus((link ? t('st_link_copied') : '') + t(cURL ? 'st_colab' : 'st_colab_manual'));
 };
 $('#ytPreview').onclick = () => {
   if (busy) return;
   const link = $('#ytUrl').value.trim(), id = ytId(link);
-  if (!id) { setStatus('এটি সঠিক ইউটিউব ভিডিও লিংক মনে হচ্ছে না।'); return; }
+  if (!id) { setStatus(t('st_bad_yt')); return; }
   cur = { id: 'yt-' + id + '-' + Date.now().toString(36), name: 'YouTube ' + id, created: Date.now(), lang: '', segs: [], media: null, youtube: id, url: link };
   showMedia(); render(); refreshButtons(); $('#go').disabled = true;
-  setStatus('ভিডিও দেখানো হচ্ছে। লিপির জন্য "Colab-এ লিপি তৈরি করুন" চাপুন।');
+  setStatus(t('st_yt_view'));
 };
 
 // Colab-এর .shruti.json (বা অ্যাপের নিজের) লিপি ফাইল খোলা
@@ -191,8 +184,8 @@ $('#impFile').onchange = async e => {
       segs: d.segs.map(s => ({ start: +s.start || 0, end: +s.end || 0, text: String(s.text || ''), ...(s.tr ? { tr: String(s.tr) } : {}), ...(s.low ? { low: true } : {}) })),
     };
     showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = true; save();
-    setStatus(`খোলা হয়েছে: ${bnNum(cur.segs.length)}টি লাইন` + (cur.youtube ? ' — ইউটিউব ভিডিওর সাথে মিলিয়ে চলবে।' : '।'));
-  } catch { setStatus('এই ফাইলটি শ্রুতির লিপি ফাইল নয়।'); }
+    setStatus(t('st_opened_n', { n: bnNum(cur.segs.length) }) + (cur.youtube ? t('st_opened_yt') : ''));
+  } catch { setStatus(t('st_bad_file')); }
 };
 
 // ---------- মাইক্রোফোনে রেকর্ড ----------
@@ -208,14 +201,14 @@ $('#recBtn').onclick = async () => {
     rec.onstop = () => {
       stream.getTracks().forEach(t => t.stop()); clearInterval(recTimer);
       const type = rec.mimeType || 'audio/webm'; rec = null;
-      $('#recBtn').textContent = 'মাইক্রোফোনে রেকর্ড'; $('#recTime').hidden = true;
-      const f = new File(parts, 'রেকর্ডিং ' + new Date().toLocaleString('bn-BD') + '.webm', { type });
+      $('#recBtn').dataset.i = 'rec'; $('#recBtn').textContent = t('rec'); $('#recTime').hidden = true;
+      const f = new File(parts, t('rec_name') + ' ' + new Date().toLocaleString(locale()).replace(/[\/:,]/g, '-') + '.webm', { type });
       loadFile(f);
     };
     rec.start(1000);
-    $('#recBtn').textContent = 'রেকর্ড থামাও'; $('#recTime').hidden = false;
+    $('#recBtn').dataset.i = 'rec_stop'; $('#recBtn').textContent = t('rec_stop'); $('#recTime').hidden = false;
     recTimer = setInterval(() => { $('#recTime').textContent = bnNum(fmt((Date.now() - t0) / 1000)); }, 500);
-  } catch (e) { setStatus('মাইক্রোফোন পাওয়া যায়নি: ' + (e.message || e)); }
+  } catch (e) { setStatus(t('mic_err', { m: e.message || e })); }
 };
 
 // ---------- অডিও বের করা (১৬kHz mono) ----------
@@ -234,28 +227,28 @@ async function decode(blob) {
 
 $('#go').onclick = async () => {
   if (!cur?.media || busy) return;
-  if (cur.segs.length && !(await ask('আগের লেখা মুছে নতুন করে তৈরি করবেন?'))) return;
+  if (cur.segs.length && !(await ask(t('ask_redo')))) return;
   beginBusy('asr');
   cur.segs = []; cur.lang = $('#lang').value; cur.model = $('#model').value; cur.task = $('#task').value;
   render(); refreshTrack();
-  setStatus('ফাইল থেকে অডিও বের করা হচ্ছে…');
+  setStatus(t('st_decode'));
   let audio;
   try { audio = await decode(cur.media); }
-  catch (e) { setStatus('এই ফাইলের অডিও পড়া গেল না। অন্য ফরম্যাট (mp4/mp3/wav) চেষ্টা করুন।'); endBusy(); return; }
-  if (cur.model.includes('large') && !$('#gpu').checked) setStatus('সতর্কতা: বড় মডেল CPU-তে খুব ধীরে চলবে।');
+  catch (e) { setStatus(t('st_decode_err')); endBusy(); return; }
+  if (cur.model.includes('large') && !$('#gpu').checked) setStatus(t('st_large_cpu'));
   worker.postMessage({ type: 'transcribe', audio, model: cur.model, language: cur.lang || null, task: cur.task, gpu: $('#gpu').checked }, [audio.buffer]);
 };
 
 // ---------- লেখা দেখানো ----------
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 function fmt(t) { t = Math.max(0, t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = Math.floor(t % 60); return (h ? h + ':' + pad(m) : m) + ':' + pad(s); }
-function fmtDur(t) { return t > 90 ? Math.round(t / 60) + ' মিনিট' : Math.round(t) + ' সেকেন্ড'; }
+function fmtDur(x) { return x > 90 ? t('min', { n: num(Math.round(x / 60)) }) : t('sec', { n: num(Math.round(x)) }); }
 
 function rowFor(i) {
   const s = cur.segs[i], row = document.createElement('div');
   row.className = 'seg' + (i === activeIdx ? ' on' : '') + (s.low ? ' low' : ''); row.dataset.i = i;
   const tb = document.createElement('button'); tb.className = 't'; tb.textContent = fmt(s.start);
-  tb.title = 'এখান থেকে বাজাও'; tb.onclick = () => seek(i);
+  tb.title = t('t_play'); tb.onclick = () => seek(i);
   const body = document.createElement('div');
   const tx = document.createElement('div'); tx.className = 'tx'; tx.contentEditable = 'true'; tx.spellcheck = false;
   tx.dir = 'auto'; if (cur.task !== 'translate' && cur.lang) tx.lang = cur.lang;
@@ -264,7 +257,7 @@ function rowFor(i) {
   body.append(tx);
   if (s.tr) { const tr = document.createElement('div'); tr.className = 'tr'; tr.dir = 'auto'; if (cur.trLang) tr.lang = cur.trLang; tr.textContent = s.tr; body.append(tr); }
   const lp = document.createElement('button'); lp.className = 'lp' + (i === loopIdx ? ' act' : ''); lp.textContent = '⟲';
-  lp.title = 'এই লাইন বারবার বাজাও'; lp.setAttribute('aria-label', lp.title);
+  lp.title = t('t_loop'); lp.setAttribute('aria-label', lp.title);
   lp.onclick = () => { loopIdx = loopIdx === i ? -1 : i; document.querySelectorAll('.seg .lp').forEach(b => b.classList.toggle('act', +b.parentNode.dataset.i === loopIdx)); if (loopIdx >= 0) seek(i); };
   row.append(tb, body, lp);
   return row;
@@ -276,7 +269,8 @@ function render() {
   box.innerHTML = '';
   if (!cur || !cur.segs.length) {
     const e = document.createElement('div'); e.className = 'empty';
-    e.innerHTML = busy ? '<b>শোনা হচ্ছে…</b>প্রথম লাইনগুলো কয়েক মুহূর্তে চলে আসবে।' : '<b>এখনো কোনো লেখা নেই</b>ফাইল দিয়ে "লিপি তৈরি শুরু" চাপুন।';
+    const b = document.createElement('b'); b.textContent = t(busy ? 'busy_b' : 'empty_b');
+    e.append(b, t(busy ? 'busy_t' : 'empty_t'));
     box.append(e); return;
   }
   const frag = document.createDocumentFragment(); let n = 0;
@@ -285,7 +279,7 @@ function render() {
     if (onlyLow && !s.low) return;
     frag.append(rowFor(i)); n++;
   });
-  if (!n) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'খোঁজার সাথে মেলে এমন কিছু নেই।'; frag.append(e); }
+  if (!n) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = t('nomatch'); frag.append(e); }
   box.append(frag);
 }
 $('#q').oninput = render;
@@ -293,7 +287,7 @@ let onlyLow = false;
 function lowCount() {
   const n = cur?.segs.filter(s => s.low).length || 0, b = $('#lowBtn');
   b.hidden = !n && !onlyLow;
-  b.textContent = onlyLow ? 'সব লাইন দেখাও' : `🟡 সন্দেহজনক লাইন (${bnNum(n)})`;
+  b.textContent = onlyLow ? t('low_all') : t('low_n', { n: bnNum(n) });
 }
 $('#lowBtn').onclick = () => { onlyLow = !onlyLow; lowCount(); render(); };
 
@@ -319,7 +313,7 @@ function loadYTApi() {
     const prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => { prev?.(); res(); };
     const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
-    s.onerror = () => rej(new Error('ইউটিউব প্লেয়ার লোড হয়নি — ইন্টারনেট সংযোগ দেখুন।'));
+    s.onerror = () => rej(new Error(t('yt_load_err')));
     document.head.append(s);
   });
 }
@@ -362,7 +356,7 @@ function refreshTrack() {
   if (trackURL) URL.revokeObjectURL(trackURL), trackURL = '';
   if (!cur?.segs.length || !$('#cc').checked) return;
   trackURL = URL.createObjectURL(new Blob([toVTT()], { type: 'text/vtt' }));
-  const tr = document.createElement('track'); tr.kind = 'subtitles'; tr.label = 'লেখা'; tr.srclang = cur.lang || 'und'; tr.src = trackURL; tr.default = true;
+  const tr = document.createElement('track'); tr.kind = 'subtitles'; tr.label = t('track'); tr.srclang = cur.lang || 'und'; tr.src = trackURL; tr.default = true;
   vid.append(tr);
   tr.addEventListener('load', () => { tr.track.mode = 'showing'; });
 }
@@ -373,21 +367,21 @@ const ts = (t, sep) => { const ms = Math.round(t * 1000); return `${pad(Math.flo
 const line = s => s.text + (s.tr ? '\n' + s.tr : '');
 const toSRT = () => cur.segs.map((s, i) => `${i + 1}\n${ts(s.start, ',')} --> ${ts(s.end, ',')}\n${line(s)}\n`).join('\n');
 const toVTT = () => 'WEBVTT\n\n' + cur.segs.map(s => `${ts(s.start, '.')} --> ${ts(s.end, '.')}\n${line(s)}\n`).join('\n');
-const titleOf = () => (cur.title || (cur.name || 'শিরোনামহীন').replace(/\.[^.]+$/, '')).trim();
-const modelName = id => { const m = MODELS.find(x => x[0] === id); return m ? m[1].split(' — ')[0] : id; };
+const titleOf = () => (cur.title || (cur.name || t('untitled')).replace(/\.[^.]+$/, '')).trim();
+const modelName = id => { const m = MODELS.find(x => x[0] === id); return m ? t(m[1]).split(' — ')[0] : id; };
 function toTXT(withTime = true) {
   const hr = '════════════════════════════════════════';
   const dur = cur.duration || P.dur() || (cur.segs.at(-1)?.end ?? 0);
   const head = [
     hr,
-    'শিরোনাম: ' + titleOf(),
+    t('h_title') + ': ' + titleOf(),
     hr,
-    'ভাষা: ' + (cur.task === 'translate' ? 'ইংরেজি অনুবাদ' : langName(cur.lang)) + (cur.trLang ? ` (সাথে ${langName(cur.trLang)} অনুবাদ)` : ''),
-    'সময়কাল: ' + bnNum(fmt(dur)),
-    'মোট লাইন: ' + bnNum(cur.segs.length),
-    'তারিখ: ' + new Date(cur.updated || Date.now()).toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' }),
-    ...(cur.model ? ['মডেল: ' + modelName(cur.model)] : []),
-    cur.youtube ? 'ইউটিউব: ' + (cur.url || 'https://www.youtube.com/watch?v=' + cur.youtube) : 'মূল ফাইল: ' + (cur.name || ''),
+    t('h_lang') + ': ' + (cur.task === 'translate' ? t('h_en_tr') : cur.lang ? langName(cur.lang) : t('h_auto')) + (cur.trLang ? t('h_with', { l: langName(cur.trLang) }) : ''),
+    t('h_dur') + ': ' + bnNum(fmt(dur)),
+    t('h_lines') + ': ' + bnNum(cur.segs.length),
+    t('h_date') + ': ' + new Date(cur.updated || Date.now()).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }),
+    ...(cur.model ? [t('h_model') + ': ' + modelName(cur.model)] : []),
+    cur.youtube ? t('h_yt') + ': ' + (cur.url || 'https://www.youtube.com/watch?v=' + cur.youtube) : t('h_file') + ': ' + (cur.name || ''),
     hr, '', '',
   ];
   let body;
@@ -405,7 +399,7 @@ function toTXT(withTime = true) {
     if (buf.length) paras.push(buf.join(sep));
     body = paras.join('\n\n');
   }
-  return head.join('\n') + body + '\n\n' + hr + '\nশেষ\n';
+  return head.join('\n') + body + '\n\n' + hr + '\n' + t('h_end') + '\n';
 }
 const base = () => (titleOf() || 'shruti').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|&#']/g, ' ').trim() || 'shruti';
 function download(text, ext, type) {
@@ -416,17 +410,17 @@ function download(text, ext, type) {
 }
 $('#srt').onclick = () => download(toSRT(), '.srt', 'application/x-subrip');
 $('#vtt').onclick = () => download(toVTT().replace(/^﻿/, ''), '.vtt', 'text/vtt');
-$('#txt').onclick = () => download(toTXT(true), ' - সময়সহ.txt', 'text/plain');
-$('#txtP').onclick = () => download(toTXT(false), ' - সময় ছাড়া.txt', 'text/plain');
+$('#txt').onclick = () => download(toTXT(true), t('suf_t') + '.txt', 'text/plain');
+$('#txtP').onclick = () => download(toTXT(false), t('suf_p') + '.txt', 'text/plain');
 $('#copy').onclick = async () => {
-  try { await navigator.clipboard.writeText(toTXT()); setStatus('পুরো লেখা কপি হয়েছে।'); }
-  catch { setStatus('কপি করা গেল না — .txt ডাউনলোড করে নিন।'); }
+  try { await navigator.clipboard.writeText(toTXT()); setStatus(t('st_copied')); }
+  catch { setStatus(t('st_copy_err')); }
 };
 
 // ---------- অনুবাদ ----------
 const trDlg = $('#trDlg');
-fill($('#trSrc'), LANGS.slice(1));
-fill($('#trTgt'), LANGS.slice(1), 'bn');
+fill($('#trSrc'), langOpts(false));
+fill($('#trTgt'), langOpts(false), 'bn');
 $('#trBtn').onclick = () => {
   $('#trSrc').value = cur.task === 'translate' ? 'en' : (cur.lang || pref.get('trSrc', 'ar'));
   $('#trTgt').value = pref.get('trTgt', 'bn');
@@ -436,7 +430,7 @@ $('#trX').onclick = () => trDlg.close();
 $('#trClear').onclick = () => { cur.segs.forEach(s => delete s.tr); cur.trLang = ''; trDlg.close(); render(); refreshTrack(); save(); };
 $('#trGo').onclick = () => {
   const src = $('#trSrc').value, tgt = $('#trTgt').value;
-  if (src === tgt) { setStatus('মূল ভাষা আর অনুবাদের ভাষা এক হতে পারে না।'); return; }
+  if (src === tgt) { setStatus(t('st_same')); return; }
   pref.set('trSrc', src); pref.set('trTgt', tgt);
   trDlg.close(); cur.trLang = tgt; beginBusy('tr');
   worker.postMessage({ type: 'translate', texts: cur.segs.map(s => s.text), src: NLLB[src], tgt: NLLB[tgt] });
@@ -449,7 +443,7 @@ async function save() {
   if (!cur || !cur.segs.length) return;
   cur.updated = Date.now();
   try { await DB.put(cur); }
-  catch { try { await DB.put({ ...cur, media: null }); setStatus('জায়গা কম — শুধু লেখা সংরক্ষিত হয়েছে, ভিডিও নয়।'); } catch {} }
+  catch { try { await DB.put({ ...cur, media: null }); setStatus(t('st_space')); } catch {} }
 }
 
 const histDlg = $('#histDlg');
@@ -459,17 +453,17 @@ async function drawHist() {
   const box = $('#hist'); box.innerHTML = '';
   let all = [];
   try { all = (await DB.all()).sort((a, b) => (b.updated || b.created) - (a.updated || a.created)); } catch {}
-  if (!all.length) { box.innerHTML = '<p class="note">এখনো কিছু সংরক্ষিত নেই।</p>'; return; }
+  if (!all.length) { { const e = document.createElement('p'); e.className = 'note'; e.textContent = t('hist_empty'); box.append(e); } return; }
   for (const p of all) {
     const r = document.createElement('div'); r.className = 'hi';
     const o = document.createElement('button'); o.className = 'o';
     o.textContent = p.name;
     const sm = document.createElement('small');
-    sm.textContent = `${langName(p.lang)} · ${bnNum(p.segs.length)} লাইন · ${new Date(p.updated || p.created).toLocaleDateString('bn-BD')}` + (p.media ? '' : p.youtube ? ' · ইউটিউব' : ' · ভিডিও ছাড়া');
+    sm.textContent = `${p.lang ? langName(p.lang) : t('h_auto')} · ${t('lines', { n: bnNum(p.segs.length) })} · ${new Date(p.updated || p.created).toLocaleDateString(locale())}` + (p.media ? '' : t(p.youtube ? 'yt_tag' : 'novid_tag'));
     o.append(sm);
-    o.onclick = () => { if (busy) return; cur = p; showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = !cur.media; histDlg.close(); setStatus('খোলা হয়েছে: ' + p.name); };
-    const d = document.createElement('button'); d.textContent = 'মুছুন';
-    d.onclick = async () => { if (!(await ask(`"${p.name}" মুছে ফেলবেন?`, histDlg))) return; await DB.del(p.id); drawHist(); };
+    o.onclick = () => { if (busy) return; cur = p; showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = !cur.media; histDlg.close(); setStatus(t('st_opened', { n: p.name })); };
+    const d = document.createElement('button'); d.textContent = t('del');
+    d.onclick = async () => { if (!(await ask(t('ask_del', { n: p.name }), histDlg))) return; await DB.del(p.id); drawHist(); };
     r.append(o, d); box.append(r);
   }
 }
@@ -480,8 +474,8 @@ function ask(msg, over) {
     const d = document.createElement('dialog');
     const p = document.createElement('p'); p.textContent = msg;
     const row = document.createElement('div'); row.className = 'row';
-    const y = document.createElement('button'); y.className = 'pri'; y.textContent = 'হ্যাঁ';
-    const n = document.createElement('button'); n.textContent = 'না';
+    const y = document.createElement('button'); y.className = 'pri'; y.textContent = t('yes');
+    const n = document.createElement('button'); n.textContent = t('no');
     row.append(y, n); d.append(p, row); (over || document.body).append(d);
     const done = v => { d.close(); d.remove(); res(v); };
     y.onclick = () => done(true); n.onclick = () => done(false); d.oncancel = () => done(false);
@@ -491,7 +485,7 @@ function ask(msg, over) {
 
 // ---------- মডেল ও জায়গা ----------
 const MT_ID = 'Xenova/nllb-200-distilled-600M';
-const ALL_MODELS = [...MODELS, [MT_ID, 'অনুবাদ মডেল (NLLB)']];
+const ALL_MODELS = [...MODELS, [MT_ID, 'mt_model']];
 async function cachedIds() {
   try {
     const keys = await (await caches.open('transformers-cache')).keys();
@@ -501,7 +495,7 @@ async function cachedIds() {
 // মডেলের তালিকায় "✓ সংরক্ষিত" চিহ্ন
 async function markSaved() {
   const have = await cachedIds(), sel = $('#model');
-  [...sel.options].forEach(o => { const m = MODELS.find(x => x[0] === o.value); o.textContent = m[1] + (have.has(o.value) ? ' ✓ সংরক্ষিত' : ''); });
+  [...sel.options].forEach(o => { const m = MODELS.find(x => x[0] === o.value); o.textContent = t(m[1]) + (have.has(o.value) ? t('saved_mark') : ''); });
 }
 // ব্রাউজার যেন জায়গা কমলে মডেল মুছে না দেয়
 async function askPersist() {
@@ -512,17 +506,17 @@ async function drawStore() {
   const have = await cachedIds(), kept = await askPersist();
   let est = null; try { est = await navigator.storage.estimate(); } catch {}
   const p = document.createElement('p'); p.className = 'note';
-  p.textContent = (est ? `ব্যবহৃত জায়গা: ${bnNum((est.usage / 1048576).toFixed(0))} MB। ` : '') +
-    (kept ? 'স্থায়ী সংরক্ষণ চালু — ব্রাউজার নিজে থেকে মডেল মুছবে না।' : 'স্থায়ী সংরক্ষণ পাওয়া যায়নি — অ্যাপটি "Add to Home screen" করে ইনস্টল করলে সাধারণত চালু হয়।');
+  p.textContent = (est ? t('used', { mb: bnNum((est.usage / 1048576).toFixed(0)) }) : '') + t(kept ? 'persist_on' : 'persist_off');
   box.append(p);
-  if (!have.size) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'এখনো কোনো মডেল সংরক্ষিত নেই।'; box.append(n); return; }
-  for (const [id, label] of ALL_MODELS) {
+  if (!have.size) { const n = document.createElement('p'); n.className = 'note'; n.textContent = t('no_models'); box.append(n); return; }
+  for (const [id, key] of ALL_MODELS) {
+    const label = t(key);
     if (!have.has(id)) continue;
     const r = document.createElement('div'); r.className = 'hi';
     const t = document.createElement('span'); t.textContent = '✓ ' + label;
-    const d = document.createElement('button'); d.textContent = 'মুছুন';
+    const d = document.createElement('button'); d.textContent = t('del');
     d.onclick = async () => {
-      if (!(await ask(`"${label}" মুছে ফেললে পরেরবার আবার ডাউনলোড লাগবে। মুছবেন?`, histDlg))) return;
+      if (!(await ask(t('ask_del_model', { n: label }), histDlg))) return;
       try { const c = await caches.open('transformers-cache'); for (const k of await c.keys()) if (k.url.includes('/' + id + '/')) await c.delete(k); } catch {}
       drawStore(); markSaved();
     };
@@ -530,6 +524,26 @@ async function drawStore() {
   }
 }
 askPersist(); markSaved();
+
+// ---------- ইন্টারফেসের ভাষা ----------
+function rateLabels() { for (const o of $('#rate').options) o.textContent = num(o.value) + '×'; }
+function applyLang(l) {
+  setUI(l); pref.set('ui', ui); applyStatic();
+  for (const b of $('#uil').children) b.setAttribute('aria-pressed', String(b.dataset.l === ui));
+  fill($('#lang'), langOpts()); fill($('#model'), modelOpts()); markSaved();
+  fill($('#trSrc'), langOpts(false)); fill($('#trTgt'), langOpts(false));
+  rateLabels(); render(); refreshTrack();
+  if (!busy) setStatus(cur ? (cur.media ? t('st_ready') : '') : t('st_init'));
+}
+for (const [code, name] of UI_LANGS) {
+  const b = document.createElement('button'); b.type = 'button'; b.dataset.l = code; b.lang = code; b.textContent = name;
+  b.onclick = () => applyLang(code);
+  $('#uil').append(b);
+}
+{ // প্রথমবার: আগে বেছে নেওয়া ভাষা, না থাকলে ফোনের ভাষা, না মিললে বাংলা
+  const saved = pref.get('ui', ''), dev = (navigator.language || '').slice(0, 2);
+  applyLang(saved || (UI_LANGS.some(x => x[0] === dev) ? dev : 'bn'));
+}
 
 // ---------- অফলাইন (PWA) ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -25,9 +25,16 @@ select,input[type=search]{border:1px solid var(--line);background:var(--panel);b
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .wrap{max-width:1240px;margin:0 auto;padding:0 16px}
 [hidden]{display:none!important}
-:lang(ar),:lang(fa){font-family:"Noto Naskh Arabic",serif;font-size:1.15em}
-:lang(ur){font-family:"Noto Nastaliq Urdu",serif;line-height:2.1}
-:lang(hi){font-family:"Noto Sans Devanagari",sans-serif}
+[lang=ar],[lang=fa]{font-family:"Noto Naskh Arabic",serif}
+[lang=ur]{font-family:"Noto Nastaliq Urdu","Noto Naskh Arabic",serif}
+[lang=hi]{font-family:"Noto Sans Devanagari",sans-serif}
+.tx[lang=ar],.tx[lang=fa],.tr[lang=ar],.tr[lang=fa],.langs [lang=ar],.langs [lang=fa]{font-size:1.15em}
+.tx[lang=ur],.tr[lang=ur]{line-height:2.1}
+html[lang=ar] body,html[lang=ar] h1,html[lang=ar] h2{font-family:"Noto Naskh Arabic","Schibsted Grotesk",sans-serif}
+html[lang=ur] body,html[lang=ur] h1,html[lang=ur] h2{font-family:"Noto Nastaliq Urdu","Noto Naskh Arabic",sans-serif}
+html[lang=ur] body{line-height:1.95}
+html[lang=hi] body,html[lang=hi] h1,html[lang=hi] h2{font-family:"Noto Sans Devanagari","Schibsted Grotesk",sans-serif}
+html[lang=en] body,html[lang=en] h1,html[lang=en] h2{font-family:"Schibsted Grotesk",system-ui,sans-serif}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -39,11 +46,15 @@ header .wrap{display:flex;align-items:center;gap:12px;padding-block:14px;flex-wr
 header h1{font-size:clamp(26px,4vw,36px)}
 header p{margin:0;opacity:.9;flex:1 1 260px}
 header button{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
+.uil{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 100%}
+.uil button{min-height:40px;padding:0 12px;border-radius:20px;font-size:15px}
+.uil button[aria-pressed=true]{background:#fff;color:var(--acc);border-color:#fff;font-weight:700}
 </style>
 <header><div class="wrap">
-  <h1>শ্রুতি</h1>
-  <p>ভিডিও দিন, কথাগুলো লেখা হয়ে আসবে। পুরোটাই আপনার ডিভাইসে চলে, কোনো খরচ নেই।</p>
-  <button id="histBtn">সংরক্ষিত কাজ ও মডেল</button>
+  <div class="uil" id="uil" role="group" data-ia="ui_lang"></div>
+  <h1 data-i="app">শ্রুতি</h1>
+  <p data-i="tagline">ভিডিও দিন, কথাগুলো লেখা হয়ে আসবে। পুরোটাই আপনার ডিভাইসে চলে, কোনো খরচ নেই।</p>
+  <button id="histBtn" data-i="histBtn">সংরক্ষিত কাজ ও মডেল</button>
 </div></header>
 
 <style>
@@ -75,58 +86,58 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
 <main class="wrap">
 <section class="left">
   <div class="card">
-    <div class="drop" id="drop" tabindex="0" role="button" aria-label="ফাইল বেছে নিন">
-      <b>ভিডিও বা অডিও ফাইল এখানে ছাড়ুন</b>
-      <small>অথবা চাপ দিয়ে বেছে নিন — mp4, webm, mkv, mp3, m4a, wav</small>
+    <div class="drop" id="drop" tabindex="0" role="button" data-ia="drop_aria" aria-label="ফাইল বেছে নিন">
+      <b data-i="drop_b">ভিডিও বা অডিও ফাইল এখানে ছাড়ুন</b>
+      <small data-i="drop_s">অথবা চাপ দিয়ে বেছে নিন — mp4, webm, mkv, mp3, m4a, wav</small>
       <input type="file" id="file" accept="video/*,audio/*" hidden>
     </div>
     <div class="row">
-      <button id="recBtn">মাইক্রোফোনে রেকর্ড</button>
+      <button id="recBtn" data-i="rec">মাইক্রোফোনে রেকর্ড</button>
       <span id="recTime" class="badge" hidden>00:00</span>
     </div>
     <p class="fname" id="fname" hidden></p>
-    <label class="f" id="titleBox" hidden style="margin-top:10px">ভিডিওর শিরোনাম (TXT ফাইলে এটাই থাকবে)
+    <label class="f" id="titleBox" hidden style="margin-top:10px"><span data-i="title_lbl">ভিডিওর শিরোনাম (TXT ফাইলে এটাই থাকবে)</span>
       <input type="text" id="title" style="border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 10px;width:100%" dir="auto">
     </label>
     <video id="vid" controls playsinline hidden></video>
     <div id="ytBox" hidden><div id="ytPlayer"></div></div>
     <div class="row" id="playCtl" hidden>
-      <label class="f" style="flex:1 1 120px">গতি
-        <select id="rate"><option value="0.5">০.৫×</option><option value="0.75">০.৭৫×</option><option value="1" selected>১×</option><option value="1.25">১.২৫×</option><option value="1.5">১.৫×</option><option value="2">২×</option></select>
+      <label class="f" style="flex:1 1 120px"><span data-i="rate">গতি</span>
+        <select id="rate"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
       </label>
-      <label class="chk"><input type="checkbox" id="follow" checked> লেখা অনুসরণ</label>
-      <label class="chk"><input type="checkbox" id="cc" checked> সাবটাইটেল</label>
+      <label class="chk"><input type="checkbox" id="follow" checked> <span data-i="follow">লেখা অনুসরণ</span></label>
+      <label class="chk"><input type="checkbox" id="cc" checked> <span data-i="cc">সাবটাইটেল</span></label>
     </div>
 
     <div class="grid2">
-      <label class="f">ভিডিওর ভাষা<select id="lang"></select></label>
-      <label class="f">মডেল (নির্ভুলতা)<select id="model"></select></label>
-      <label class="f">কাজ<select id="task"><option value="transcribe">যে ভাষায় বলা, সেভাবেই লেখা</option><option value="translate">সরাসরি ইংরেজিতে অনুবাদ</option></select></label>
-      <label class="chk"><input type="checkbox" id="gpu" checked> GPU থাকলে ব্যবহার করো</label>
-      <label class="chk"><input type="checkbox" id="autoTxt" checked> শেষ হলে দুটো TXT নিজে থেকেই ডাউনলোড</label>
+      <label class="f"><span data-i="lang_lbl">ভিডিওর ভাষা</span><select id="lang"></select></label>
+      <label class="f"><span data-i="model_lbl">মডেল (নির্ভুলতা)</span><select id="model"></select></label>
+      <label class="f"><span data-i="task_lbl">কাজ</span><select id="task"><option value="transcribe" data-i="task_tr">যে ভাষায় বলা, সেভাবেই লেখা</option><option value="translate" data-i="task_en">সরাসরি ইংরেজিতে অনুবাদ</option></select></label>
+      <label class="chk"><input type="checkbox" id="gpu" checked> <span data-i="gpu">GPU থাকলে ব্যবহার করো</span></label>
+      <label class="chk"><input type="checkbox" id="autoTxt" checked> <span data-i="auto_txt">শেষ হলে দুটো TXT নিজে থেকেই ডাউনলোড</span></label>
     </div>
     <div class="row">
-      <button class="pri" id="go" disabled>লিপি তৈরি শুরু</button>
-      <button id="stop" hidden>থামাও</button>
+      <button class="pri" id="go" disabled data-i="go">লিপি তৈরি শুরু</button>
+      <button id="stop" hidden data-i="stop">থামাও</button>
       <span id="dev"></span>
     </div>
     <div class="bar"><i id="prog"></i></div>
-    <p id="status">শুরু করতে একটি ফাইল দিন। প্রথমবার মডেল ডাউনলোড হবে, পরে অফলাইনেও চলবে।</p>
+    <p id="status" data-i="st_init">শুরু করতে একটি ফাইল দিন। প্রথমবার মডেল ডাউনলোড হবে, পরে অফলাইনেও চলবে।</p>
   </div>
 
   <div class="card yt">
-    <h2>ইউটিউব লিংক থেকে লিপি</h2>
-    <p class="note">১০ ঘণ্টা পর্যন্ত লম্বা ভিডিওও Google Colab-এর ফ্রি GPU-তে লেখা হয়। লিংক দিয়ে নিচের বোতাম চাপুন — লিংক কপি হবে আর Colab খুলবে। সেখানে লিংক বসিয়ে ▶ চাপুন। শেষ হলে শিরোনামসহ TXT আর একটি .shruti.json ফাইল পাবেন।</p>
-    <input type="url" id="ytUrl" placeholder="https://www.youtube.com/watch?v=…" aria-label="ইউটিউব লিংক">
+    <h2 data-i="yt_h">ইউটিউব লিংক থেকে লিপি</h2>
+    <p class="note" data-i="yt_note">১০ ঘণ্টা পর্যন্ত লম্বা ভিডিওও Google Colab-এর ফ্রি GPU-তে লেখা হয়। লিংক দিয়ে নিচের বোতাম চাপুন — লিংক কপি হবে আর Colab খুলবে। সেখানে লিংক বসিয়ে ▶ চাপুন। শেষ হলে শিরোনামসহ TXT আর একটি .shruti.json ফাইল পাবেন।</p>
+    <input type="url" id="ytUrl" placeholder="https://www.youtube.com/watch?v=…" data-ia="yt_aria" aria-label="ইউটিউব লিংক" dir="ltr">
     <div class="row">
-      <a class="btn pri" id="colabGo" href="https://colab.research.google.com/" target="_blank" rel="noopener">Colab-এ লিপি তৈরি করুন</a>
-      <button id="ytPreview">ভিডিও দেখুন</button>
+      <a class="btn pri" id="colabGo" href="https://colab.research.google.com/" target="_blank" rel="noopener" data-i="colab_go">Colab-এ লিপি তৈরি করুন</a>
+      <button id="ytPreview" data-i="yt_preview">ভিডিও দেখুন</button>
     </div>
     <div class="row">
-      <button id="impBtn">লিপি ফাইল খুলুন (.json)</button>
+      <button id="impBtn" data-i="imp">লিপি ফাইল খুলুন (.json)</button>
       <input type="file" id="impFile" accept=".json,application/json" hidden>
     </div>
-    <p class="note">.shruti.json খুললে ইউটিউব ভিডিও এখানে চলবে আর লেখা তার সাথে মিলে এগোবে — গতি কমানো, লাইন বারবার বাজানো, অনুবাদ সবই কাজ করবে।</p>
+    <p class="note" data-i="yt_note2">.shruti.json খুললে ইউটিউব ভিডিও এখানে চলবে আর লেখা তার সাথে মিলে এগোবে — গতি কমানো, লাইন বারবার বাজানো, অনুবাদ সবই কাজ করবে।</p>
   </div>
 </section>
 
@@ -154,22 +165,22 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
 </style>
 <section class="card">
   <div class="tools">
-    <h2 style="font-size:22px;flex:1 1 100%">লেখা</h2>
-    <input type="search" id="q" placeholder="লেখার ভেতরে খুঁজুন…" aria-label="খুঁজুন">
-    <div class="sz"><button id="fsm" aria-label="লেখা ছোট">অ−</button><button id="fsp" aria-label="লেখা বড়">অ+</button></div>
+    <h2 style="font-size:22px;flex:1 1 100%" data-i="text_h">লেখা</h2>
+    <input type="search" id="q" placeholder="লেখার ভেতরে খুঁজুন…" aria-label="খুঁজুন" data-ip="q_ph" data-ia="q_aria" dir="auto">
+    <div class="sz"><button id="fsm" aria-label="লেখা ছোট" data-ia="fs_small"><span data-i="fs_glyph">অ</span>−</button><button id="fsp" aria-label="লেখা বড়" data-ia="fs_big"><span data-i="fs_glyph">অ</span>+</button></div>
   </div>
   <div class="ex">
-    <button id="trBtn" disabled>অনুবাদ করো…</button>
+    <button id="trBtn" disabled data-i="tr_btn">অনুবাদ করো…</button>
     <button id="srt" disabled>.srt</button>
     <button id="vtt" disabled>.vtt</button>
-    <button id="txt" disabled>TXT সময়সহ</button>
-    <button id="txtP" disabled>TXT সময় ছাড়া</button>
-    <button id="copy" disabled>কপি</button>
+    <button id="txt" disabled data-i="txt_t">TXT সময়সহ</button>
+    <button id="txtP" disabled data-i="txt_p">TXT সময় ছাড়া</button>
+    <button id="copy" disabled data-i="copy">কপি</button>
     <button id="lowBtn" hidden>🟡 সন্দেহজনক লাইন</button>
   </div>
-  <p class="note">লেখার যেকোনো লাইনে চাপ দিয়ে ভুল ঠিক করতে পারবেন — নিজে থেকেই সংরক্ষণ হয়। হলুদ লাইনগুলোতে মডেল নিশ্চিত ছিল না — সেগুলো শুনে মিলিয়ে নিন; ঠিক করলে হলুদ চলে যাবে। সময়ে চাপ দিলে ভিডিও সেখানে যাবে; ⟲ চাপলে ওই লাইন বারবার বাজবে।</p>
+  <p class="note" data-i="help">লেখার যেকোনো লাইনে চাপ দিয়ে ভুল ঠিক করতে পারবেন — নিজে থেকেই সংরক্ষণ হয়। হলুদ লাইনগুলোতে মডেল নিশ্চিত ছিল না — সেগুলো শুনে মিলিয়ে নিন; ঠিক করলে হলুদ চলে যাবে। সময়ে চাপ দিলে ভিডিও সেখানে যাবে; ⟲ চাপলে ওই লাইন বারবার বাজবে।</p>
   <div id="segs">
-    <div class="empty"><b>এখনো কোনো লেখা নেই</b>ফাইল দিয়ে "লিপি তৈরি শুরু" চাপুন।
+    <div class="empty"><b data-i="empty_b">এখনো কোনো লেখা নেই</b><span data-i="empty_t">ফাইল দিয়ে "লিপি তৈরি শুরু" চাপুন।</span>
       <div class="langs"><span lang="ar">العربية</span><span>বাংলা</span><span>English</span><span lang="ur">اردو</span><span lang="fa">فارسی</span><span lang="hi">हिन्दी</span><span>Türkçe</span><span>Français</span><span>中文</span><span>日本語</span></div>
     </div>
   </div>
@@ -186,20 +197,20 @@ dialog h2{font-size:22px;margin-bottom:10px}
 .hi small{display:block;color:var(--mute)}
 </style>
 <dialog id="trDlg">
-  <h2>অনুবাদ</h2>
-  <p class="note" style="margin-top:0">প্রতিটি লাইনের নিচে অনুবাদ বসবে। প্রথমবার অনুবাদ মডেল (বড়, কয়েকশো MB) একবারই ডাউনলোড হবে।</p>
+  <h2 data-i="tr_h">অনুবাদ</h2>
+  <p class="note" style="margin-top:0" data-i="tr_note">প্রতিটি লাইনের নিচে অনুবাদ বসবে। প্রথমবার অনুবাদ মডেল (বড়, কয়েকশো MB) একবারই ডাউনলোড হবে।</p>
   <div class="grid2">
-    <label class="f">মূল ভাষা<select id="trSrc"></select></label>
-    <label class="f">যে ভাষায় অনুবাদ<select id="trTgt"></select></label>
+    <label class="f"><span data-i="tr_src">মূল ভাষা</span><select id="trSrc"></select></label>
+    <label class="f"><span data-i="tr_tgt">যে ভাষায় অনুবাদ</span><select id="trTgt"></select></label>
   </div>
-  <div class="row"><button class="pri" id="trGo">শুরু করো</button><button id="trClear">অনুবাদ মুছে ফেলো</button><button id="trX">বন্ধ</button></div>
+  <div class="row"><button class="pri" id="trGo" data-i="tr_go">শুরু করো</button><button id="trClear" data-i="tr_clear">অনুবাদ মুছে ফেলো</button><button id="trX" data-i="close">বন্ধ</button></div>
 </dialog>
 <dialog id="histDlg">
-  <h2>সংরক্ষিত কাজ</h2>
+  <h2 data-i="hist_h">সংরক্ষিত কাজ</h2>
   <div class="hist" id="hist"></div>
-  <h2 style="font-size:18px;margin:16px 0 6px">সংরক্ষিত মডেল</h2>
+  <h2 style="font-size:18px;margin:16px 0 6px" data-i="store_h">সংরক্ষিত মডেল</h2>
   <div class="hist" id="store"></div>
-  <div class="row"><button id="histX">বন্ধ</button></div>
+  <div class="row"><button id="histX" data-i="close">বন্ধ</button></div>
 </dialog>
 
 <script type="module" src="app.js"></script>
