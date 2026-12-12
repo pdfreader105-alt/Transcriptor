@@ -138,6 +138,7 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
 #segs{margin-top:14px;display:grid;gap:2px;font-size:var(--fs,18px)}
 .seg{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:10px 8px;border-radius:10px;align-items:start}
 .seg.on{background:var(--hi)}
+.seg.low .tx{background:light-dark(#fff3b0,#4a3f10);border-inline-start:3px solid #e0a800}
 .seg .t{font:600 13px/1 "Schibsted Grotesk",sans-serif;min-height:36px;padding:0 8px;color:var(--acc);border-color:transparent;background:transparent;font-variant-numeric:tabular-nums}
 .seg .tx{outline:none;border-radius:6px;padding:2px 4px;white-space:pre-wrap;overflow-wrap:anywhere}
 .seg .tx:focus{box-shadow:0 0 0 2px var(--acc)}
@@ -163,8 +164,9 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
     <button id="txt" disabled>TXT সময়সহ</button>
     <button id="txtP" disabled>TXT সময় ছাড়া</button>
     <button id="copy" disabled>কপি</button>
+    <button id="lowBtn" hidden>🟡 সন্দেহজনক লাইন</button>
   </div>
-  <p class="note">লেখার যেকোনো লাইনে চাপ দিয়ে ভুল ঠিক করতে পারবেন — নিজে থেকেই সংরক্ষণ হয়। সময়ে চাপ দিলে ভিডিও সেখানে যাবে; ⟲ চাপলে ওই লাইন বারবার বাজবে।</p>
+  <p class="note">লেখার যেকোনো লাইনে চাপ দিয়ে ভুল ঠিক করতে পারবেন — নিজে থেকেই সংরক্ষণ হয়। হলুদ লাইনগুলোতে মডেল নিশ্চিত ছিল না — সেগুলো শুনে মিলিয়ে নিন; ঠিক করলে হলুদ চলে যাবে। সময়ে চাপ দিলে ভিডিও সেখানে যাবে; ⟲ চাপলে ওই লাইন বারবার বাজবে।</p>
   <div id="segs">
     <div class="empty"><b>এখনো কোনো লেখা নেই</b>ফাইল দিয়ে "লিপি তৈরি শুরু" চাপুন।
       <div class="langs"><span lang="ar">العربية</span><span>বাংলা</span><span>English</span><span lang="ur">اردو</span><span lang="fa">فارسی</span><span>Türkçe</span><span>Français</span><span>中文</span><span>日本語</span></div>

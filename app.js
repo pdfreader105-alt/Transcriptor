@@ -188,7 +188,7 @@ $('#impFile').onchange = async e => {
       lang: NLLB[d.lang] ? d.lang : '', model: d.model ? String(d.model) : '', task: d.task === 'translate' ? 'translate' : 'transcribe',
       youtube: /^[\w-]{11}$/.test(d.youtube || '') ? d.youtube : '', url: String(d.url || ''),
       duration: +d.duration || 0, created: +d.created || Date.now(), media: null,
-      segs: d.segs.map(s => ({ start: +s.start || 0, end: +s.end || 0, text: String(s.text || ''), ...(s.tr ? { tr: String(s.tr) } : {}) })),
+      segs: d.segs.map(s => ({ start: +s.start || 0, end: +s.end || 0, text: String(s.text || ''), ...(s.tr ? { tr: String(s.tr) } : {}), ...(s.low ? { low: true } : {}) })),
     };
     showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = true; save();
     setStatus(`খোলা হয়েছে: ${bnNum(cur.segs.length)}টি লাইন` + (cur.youtube ? ' — ইউটিউব ভিডিওর সাথে মিলিয়ে চলবে।' : '।'));
@@ -253,14 +253,14 @@ function fmtDur(t) { return t > 90 ? Math.round(t / 60) + ' মিনিট' : M
 
 function rowFor(i) {
   const s = cur.segs[i], row = document.createElement('div');
-  row.className = 'seg' + (i === activeIdx ? ' on' : ''); row.dataset.i = i;
+  row.className = 'seg' + (i === activeIdx ? ' on' : '') + (s.low ? ' low' : ''); row.dataset.i = i;
   const tb = document.createElement('button'); tb.className = 't'; tb.textContent = fmt(s.start);
   tb.title = 'এখান থেকে বাজাও'; tb.onclick = () => seek(i);
   const body = document.createElement('div');
   const tx = document.createElement('div'); tx.className = 'tx'; tx.contentEditable = 'true'; tx.spellcheck = false;
   tx.dir = 'auto'; if (cur.task !== 'translate' && cur.lang) tx.lang = cur.lang;
   tx.textContent = s.text;
-  tx.oninput = () => { s.text = tx.textContent; saveSoon(); };
+  tx.oninput = () => { s.text = tx.textContent; if (s.low) { delete s.low; row.classList.remove('low'); lowCount(); } saveSoon(); };
   body.append(tx);
   if (s.tr) { const tr = document.createElement('div'); tr.className = 'tr'; tr.dir = 'auto'; if (cur.trLang) tr.lang = cur.trLang; tr.textContent = s.tr; body.append(tr); }
   const lp = document.createElement('button'); lp.className = 'lp' + (i === loopIdx ? ' act' : ''); lp.textContent = '⟲';
@@ -272,6 +272,7 @@ function rowFor(i) {
 
 function render() {
   const box = $('#segs'), q = $('#q').value.trim().toLowerCase();
+  lowCount();
   box.innerHTML = '';
   if (!cur || !cur.segs.length) {
     const e = document.createElement('div'); e.className = 'empty';
@@ -281,12 +282,20 @@ function render() {
   const frag = document.createDocumentFragment(); let n = 0;
   cur.segs.forEach((s, i) => {
     if (q && !(s.text + ' ' + (s.tr || '')).toLowerCase().includes(q)) return;
+    if (onlyLow && !s.low) return;
     frag.append(rowFor(i)); n++;
   });
   if (!n) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'খোঁজার সাথে মেলে এমন কিছু নেই।'; frag.append(e); }
   box.append(frag);
 }
 $('#q').oninput = render;
+let onlyLow = false;
+function lowCount() {
+  const n = cur?.segs.filter(s => s.low).length || 0, b = $('#lowBtn');
+  b.hidden = !n && !onlyLow;
+  b.textContent = onlyLow ? 'সব লাইন দেখাও' : `🟡 সন্দেহজনক লাইন (${bnNum(n)})`;
+}
+$('#lowBtn').onclick = () => { onlyLow = !onlyLow; lowCount(); render(); };
 
 function refreshButtons() {
   const has = !!cur?.segs.length && !busy;
