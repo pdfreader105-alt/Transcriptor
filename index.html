@@ -102,8 +102,7 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
       <label class="f">মডেল (নির্ভুলতা)<select id="model"></select></label>
       <label class="f">কাজ<select id="task"><option value="transcribe">যে ভাষায় বলা, সেভাবেই লেখা</option><option value="translate">সরাসরি ইংরেজিতে অনুবাদ</option></select></label>
       <label class="chk"><input type="checkbox" id="gpu" checked> GPU থাকলে ব্যবহার করো</label>
-      <label class="chk"><input type="checkbox" id="autoTxt" checked> শেষ হলে TXT নিজে থেকেই ডাউনলোড</label>
-      <label class="chk"><input type="checkbox" id="txtTime" checked> TXT-এ সময় (টাইমস্ট্যাম্প) রাখো</label>
+      <label class="chk"><input type="checkbox" id="autoTxt" checked> শেষ হলে দুটো TXT নিজে থেকেই ডাউনলোড</label>
     </div>
     <div class="row">
       <button class="pri" id="go" disabled>লিপি তৈরি শুরু</button>
@@ -161,7 +160,8 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
     <button id="trBtn" disabled>অনুবাদ করো…</button>
     <button id="srt" disabled>.srt</button>
     <button id="vtt" disabled>.vtt</button>
-    <button id="txt" disabled>.txt</button>
+    <button id="txt" disabled>TXT সময়সহ</button>
+    <button id="txtP" disabled>TXT সময় ছাড়া</button>
     <button id="copy" disabled>কপি</button>
   </div>
   <p class="note">লেখার যেকোনো লাইনে চাপ দিয়ে ভুল ঠিক করতে পারবেন — নিজে থেকেই সংরক্ষণ হয়। সময়ে চাপ দিলে ভিডিও সেখানে যাবে; ⟲ চাপলে ওই লাইন বারবার বাজবে।</p>

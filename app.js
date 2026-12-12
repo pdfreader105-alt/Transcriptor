@@ -54,7 +54,7 @@ $('#gpu').checked = pref.get('gpu', true);
 const fs = () => document.documentElement.style.setProperty('--fs', pref.get('fs', 18) + 'px'); fs();
 for (const id of ['lang', 'model', 'task']) $('#' + id).onchange = e => pref.set(id, e.target.value);
 $('#gpu').onchange = e => pref.set('gpu', e.target.checked);
-for (const id of ['autoTxt', 'txtTime']) { $('#' + id).checked = pref.get(id, true); $('#' + id).onchange = e => pref.set(id, e.target.checked); }
+for (const id of ['autoTxt']) { $('#' + id).checked = pref.get(id, true); $('#' + id).onchange = e => pref.set(id, e.target.checked); }
 $('#title').oninput = e => { if (!cur) return; cur.title = e.target.value; saveSoon(); };
 $('#fsm').onclick = () => { pref.set('fs', Math.max(13, pref.get('fs', 18) - 2)); fs(); };
 $('#fsp').onclick = () => { pref.set('fs', Math.min(34, pref.get('fs', 18) + 2)); fs(); };
@@ -101,8 +101,11 @@ const handlers = {
   done: () => {
     markSaved(); setProg(1); save(); endBusy();
     const auto = $('#autoTxt').checked && cur.segs.length;
-    if (auto) download(toTXT(), '.txt', 'text/plain');
-    setStatus(`শেষ! মোট ${bnNum(cur.segs.length)}টি লাইন। লেখা সংরক্ষিত হয়েছে।` + (auto ? ` "${base()}.txt" ডাউনলোড হয়েছে।` : ''));
+    if (auto) {
+      download(toTXT(true), ' - সময়সহ.txt', 'text/plain');
+      setTimeout(() => download(toTXT(false), ' - সময় ছাড়া.txt', 'text/plain'), 700);
+    }
+    setStatus(`শেষ! মোট ${bnNum(cur.segs.length)}টি লাইন। লেখা সংরক্ষিত হয়েছে।` + (auto ? ' সময়সহ ও সময় ছাড়া দুটো TXT ডাউনলোড হয়েছে।' : ''));
   },
   tr: m => {
     cur.segs[m.i].tr = m.text; setProg((m.i + 1) / m.total);
@@ -287,7 +290,7 @@ $('#q').oninput = render;
 
 function refreshButtons() {
   const has = !!cur?.segs.length && !busy;
-  for (const id of ['srt', 'vtt', 'txt', 'copy', 'trBtn']) $('#' + id).disabled = !has;
+  for (const id of ['srt', 'vtt', 'txt', 'txtP', 'copy', 'trBtn']) $('#' + id).disabled = !has;
 }
 
 // ---------- প্লেয়ার (নিজের ভিডিও অথবা ইউটিউব) ----------
@@ -363,10 +366,9 @@ const toSRT = () => cur.segs.map((s, i) => `${i + 1}\n${ts(s.start, ',')} --> ${
 const toVTT = () => 'WEBVTT\n\n' + cur.segs.map(s => `${ts(s.start, '.')} --> ${ts(s.end, '.')}\n${line(s)}\n`).join('\n');
 const titleOf = () => (cur.title || (cur.name || 'শিরোনামহীন').replace(/\.[^.]+$/, '')).trim();
 const modelName = id => { const m = MODELS.find(x => x[0] === id); return m ? m[1].split(' — ')[0] : id; };
-function toTXT() {
+function toTXT(withTime = true) {
   const hr = '════════════════════════════════════════';
   const dur = cur.duration || P.dur() || (cur.segs.at(-1)?.end ?? 0);
-  const withTime = $('#txtTime').checked;
   const head = [
     hr,
     'শিরোনাম: ' + titleOf(),
@@ -379,8 +381,22 @@ function toTXT() {
     cur.youtube ? 'ইউটিউব: ' + (cur.url || 'https://www.youtube.com/watch?v=' + cur.youtube) : 'মূল ফাইল: ' + (cur.name || ''),
     hr, '', '',
   ];
-  const body = cur.segs.map(s => (withTime ? `[${fmt(s.start)}] ` : '') + s.text + (s.tr ? `\n${withTime ? '        ' : '    '}→ ${s.tr}` : ''));
-  return head.join('\n') + body.join(withTime ? '\n' : '\n\n') + '\n\n' + hr + '\nশেষ\n';
+  let body;
+  if (withTime || cur.trLang) {
+    // সময়সহ (অনুবাদ থাকলে সময় ছাড়া সংস্করণেও লাইন ধরে রাখা হয়, যাতে মূল ও অনুবাদ পাশাপাশি থাকে)
+    body = cur.segs.map(s => (withTime ? `[${fmt(s.start)}] ` : '') + s.text + (s.tr ? `\n${withTime ? '        ' : '    '}→ ${s.tr}` : '')).join(withTime ? '\n' : '\n\n');
+  } else {
+    // সময় ছাড়া: পুরো লিপি টানা অনুচ্ছেদে
+    const sep = ['zh', 'ja'].includes(cur.lang) ? '' : ' ', paras = [];
+    let buf = [], prevEnd = 0, len = 0;
+    for (const s of cur.segs) {
+      if (buf.length && (s.start - prevEnd > 2.5 || len > 700)) { paras.push(buf.join(sep)); buf = []; len = 0; }
+      buf.push(s.text.trim()); len += s.text.length; prevEnd = s.end;
+    }
+    if (buf.length) paras.push(buf.join(sep));
+    body = paras.join('\n\n');
+  }
+  return head.join('\n') + body + '\n\n' + hr + '\nশেষ\n';
 }
 const base = () => (titleOf() || 'shruti').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|&#']/g, ' ').trim() || 'shruti';
 function download(text, ext, type) {
@@ -391,7 +407,8 @@ function download(text, ext, type) {
 }
 $('#srt').onclick = () => download(toSRT(), '.srt', 'application/x-subrip');
 $('#vtt').onclick = () => download(toVTT().replace(/^﻿/, ''), '.vtt', 'text/vtt');
-$('#txt').onclick = () => download(toTXT(), '.txt', 'text/plain');
+$('#txt').onclick = () => download(toTXT(true), ' - সময়সহ.txt', 'text/plain');
+$('#txtP').onclick = () => download(toTXT(false), ' - সময় ছাড়া.txt', 'text/plain');
 $('#copy').onclick = async () => {
   try { await navigator.clipboard.writeText(toTXT()); setStatus('পুরো লেখা কপি হয়েছে।'); }
   catch { setStatus('কপি করা গেল না — .txt ডাউনলোড করে নিন।'); }
