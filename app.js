@@ -87,20 +87,30 @@ const handlers = {
   device: m => { $('#dev').innerHTML = ''; const b = document.createElement('span'); b.className = 'badge'; b.textContent = t(m.gpu ? 'gpu_on' : 'cpu_on'); $('#dev').append(b); },
   ready: () => { setProg(0); startedAt = performance.now(); setStatus(t(busy === 'tr' ? 'st_tr_run' : 'st_listen')); },
   segments: m => {
-    cur.segs.push(...m.segs);
+    const off = cur.resumeOff || 0;
+    cur.segs.push(...m.segs.map(x => ({ ...x, start: x.start + off, end: x.end + off })));
+    cur.partial = true; saveSoon();            // প্রতিটি অংশের পরই সংরক্ষণ — মাঝপথে বন্ধ হলেও হারাবে না
     const f = m.done / m.total; setProg(f);
     const el = (performance.now() - startedAt) / 1000, left = f > 0.02 ? el / f - el : 0;
-    setStatus(t('st_writing', { p: bnNum(Math.round(f * 100)) }) + (left > 5 ? t('st_left', { t: fmtDur(left) }) : ''));
+    setStatus(qTag() + t('st_writing', { p: bnNum(Math.round(f * 100)) }) + (left > 5 ? t('st_left', { t: fmtDur(left) }) : ''));
     render(); refreshTrack();
   },
   done: () => {
+    cur.partial = false; delete cur.resumeOff;
     markSaved(); setProg(1); save(); endBusy();
+    if (queue.length) {               // সারির পরের ফাইল
+      const auto = $('#autoTxt').checked && cur.segs.length;
+      if (auto) { download(toTXT(true), t('suf_t') + '.txt', 'text/plain'); setTimeout(() => download(toTXT(false), t('suf_p') + '.txt', 'text/plain'), 700); }
+      setTimeout(() => { loadFile(queue.shift()); startASR(); }, 1500);
+      return;
+    }
     const auto = $('#autoTxt').checked && cur.segs.length;
     if (auto) {
       download(toTXT(true), t('suf_t') + '.txt', 'text/plain');
       setTimeout(() => download(toTXT(false), t('suf_p') + '.txt', 'text/plain'), 700);
     }
-    setStatus(t('st_done', { n: bnNum(cur.segs.length) }) + (auto ? t('st_done_dl') : ''));
+    setStatus(qTag() + t('st_done', { n: bnNum(cur.segs.length) }) + (auto ? t('st_done_dl') : ''));
+    qTotal = 0;
   },
   tr: m => {
     cur.segs[m.i].tr = m.text; setProg((m.i + 1) / m.total);
@@ -108,7 +118,7 @@ const handlers = {
     const row = document.querySelector(`.seg[data-i="${m.i}"]`); if (row) row.replaceWith(rowFor(m.i));
   },
   trdone: () => { setProg(1); setStatus(t('st_tr_done')); save(); refreshTrack(); endBusy(); },
-  cancelled: () => { setStatus(t('st_cancel')); save(); endBusy(); },
+  cancelled: () => { queue = []; qTotal = 0; setStatus(t('st_cancel')); save(); endBusy(); },
   error: m => { setStatus(t('st_err', { m: m.message })); save(); endBusy(); },
 };
 $('#stop').onclick = () => { worker.postMessage({ type: 'cancel' }); setStatus(t('st_stopping')); };
@@ -117,10 +127,20 @@ $('#stop').onclick = () => { worker.postMessage({ type: 'cancel' }); setStatus(t
 const drop = $('#drop'), fileIn = $('#file');
 drop.onclick = () => fileIn.click();
 drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } };
-fileIn.onchange = () => fileIn.files[0] && loadFile(fileIn.files[0]);
+fileIn.onchange = () => { takeFiles([...fileIn.files]); fileIn.value = ''; };
 drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
-drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) loadFile(f); };
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); takeFiles([...e.dataTransfer.files]); };
+// একসাথে অনেক ফাইল: প্রথমটি খোলে, বাকিগুলো সারিতে থাকে; একটা শেষ হলে পরেরটা নিজে থেকে শুরু হয়
+let queue = [], qTotal = 0;
+function takeFiles(fs) {
+  fs = fs.filter(f => /^(video|audio)\//.test(f.type) || /\.(mp4|mkv|webm|mov|avi|3gp|mp3|m4a|aac|opus|ogg|wav|flac|wma)$/i.test(f.name));
+  if (!fs.length || busy) return;
+  loadFile(fs[0]);
+  queue = fs.slice(1); qTotal = fs.length;
+  if (queue.length) setStatus(t('q_ready', { n: num(qTotal) }));
+}
+const qTag = () => qTotal > 1 ? t('q_tag', { i: num(qTotal - queue.length), n: num(qTotal) }) : '';
 
 function loadFile(file) {
   if (busy) return;
@@ -167,6 +187,20 @@ $('#ytPreview').onclick = () => {
   setStatus(t('st_yt_view'));
 };
 
+// .shruti.json (Colab, সার্ভার বা অ্যাপের নিজের) থেকে অ্যাপের কাজ তৈরি
+function projectFromData(d, fname = '') {
+  if (!d || !Array.isArray(d.segs)) throw new Error('bad');
+  const f = { name: fname };
+  return {
+      id: d.youtube ? 'yt-' + d.youtube : Date.now().toString(36),
+      name: String(d.name || d.title || f.name), title: String(d.title || ''),
+      lang: NLLB[d.lang] ? d.lang : '', model: d.model ? String(d.model) : '', task: d.task === 'translate' ? 'translate' : 'transcribe',
+      youtube: /^[\w-]{11}$/.test(d.youtube || '') ? d.youtube : '', url: String(d.url || ''),
+      duration: +d.duration || 0, created: +d.created || Date.now(), media: null,
+      segs: d.segs.map(s => ({ start: +s.start || 0, end: +s.end || 0, text: String(s.text || ''), ...(s.tr ? { tr: String(s.tr) } : {}), ...(s.low ? { low: true } : {}), ...(+s.spk > 0 ? { spk: Math.floor(+s.spk) } : {}) })),
+      spkNames: d.spkNames && typeof d.spkNames === 'object' ? Object.fromEntries(Object.entries(d.spkNames).map(([k, v]) => [k, String(v)])) : {},
+    };
+}
 // Colab-এর .shruti.json (বা অ্যাপের নিজের) লিপি ফাইল খোলা
 $('#impBtn').onclick = () => $('#impFile').click();
 $('#impFile').onchange = async e => {
@@ -174,15 +208,7 @@ $('#impFile').onchange = async e => {
   if (!f || busy) return;
   try {
     const d = JSON.parse(await f.text());
-    if (!Array.isArray(d.segs)) throw new Error();
-    cur = {
-      id: d.youtube ? 'yt-' + d.youtube : Date.now().toString(36),
-      name: String(d.name || d.title || f.name), title: String(d.title || ''),
-      lang: NLLB[d.lang] ? d.lang : '', model: d.model ? String(d.model) : '', task: d.task === 'translate' ? 'translate' : 'transcribe',
-      youtube: /^[\w-]{11}$/.test(d.youtube || '') ? d.youtube : '', url: String(d.url || ''),
-      duration: +d.duration || 0, created: +d.created || Date.now(), media: null,
-      segs: d.segs.map(s => ({ start: +s.start || 0, end: +s.end || 0, text: String(s.text || ''), ...(s.tr ? { tr: String(s.tr) } : {}), ...(s.low ? { low: true } : {}) })),
-    };
+    cur = projectFromData(d, f.name);
     showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = true; save();
     setStatus(t('st_opened_n', { n: bnNum(cur.segs.length) }) + (cur.youtube ? t('st_opened_yt') : ''));
   } catch { setStatus(t('st_bad_file')); }
@@ -220,30 +246,61 @@ async function decode(blob) {
   try { ab = await ctx.decodeAudioData(buf); } finally { ctx.close?.(); }
   const len = Math.ceil(ab.duration * 16000);
   const off = new OfflineAudioContext(1, len, 16000);
-  const src = off.createBufferSource(); src.buffer = ab; src.connect(off.destination); src.start();
-  const out = await off.startRendering();
-  return out.getChannelData(0);
+  const src = off.createBufferSource(); src.buffer = ab;
+  if ($('#denoise').checked) {
+    // আওয়াজ কমানো: খুব নিচু গুমগুম ও খুব উঁচু শোঁ শোঁ কাটা, তারপর আওয়াজের মাত্রা সমান করা
+    const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80;
+    const lp = off.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7600;
+    const cp = off.createDynamicsCompressor(); cp.threshold.value = -30; cp.ratio.value = 4;
+    src.connect(hp); hp.connect(lp); lp.connect(cp); cp.connect(off.destination);
+  } else src.connect(off.destination);
+  src.start();
+  const out = await off.startRendering(), d = out.getChannelData(0);
+  let pk = 0; for (let i = 0; i < d.length; i += 8) pk = Math.max(pk, Math.abs(d[i]));
+  if (pk > 0.01 && pk < 0.7) { const g = 0.9 / pk; for (let i = 0; i < d.length; i++) d[i] *= g; }
+  return d;
 }
 
 $('#go').onclick = async () => {
   if (!cur?.media || busy) return;
-  if (cur.segs.length && !(await ask(t('ask_redo')))) return;
+  if (cur.partial && cur.segs.length) {      // অসম্পূর্ণ কাজ: যেখানে থেমেছিল সেখান থেকে
+    if (await ask(t('ask_resume'))) return startASR(true);
+    if (!(await ask(t('ask_redo')))) return;
+  } else if (cur.segs.length && !(await ask(t('ask_redo')))) return;
+  startASR();
+};
+async function startASR(resume = false) {
+  if (!cur?.media || busy) return;
   beginBusy('asr');
-  cur.segs = []; cur.lang = $('#lang').value; cur.model = $('#model').value; cur.task = $('#task').value;
+  if (resume) {
+    cur.resumeOff = cur.segs.at(-1).end;
+  } else {
+    cur.segs = []; cur.resumeOff = 0; cur.lang = $('#lang').value; cur.model = $('#model').value; cur.task = $('#task').value;
+  }
   render(); refreshTrack();
   setStatus(t('st_decode'));
   let audio;
   try { audio = await decode(cur.media); }
   catch (e) { setStatus(t('st_decode_err')); endBusy(); return; }
+  if (resume) {
+    const from = Math.floor(cur.resumeOff * 16000);
+    audio = audio.slice(Math.min(from, audio.length));
+    setStatus(t('st_resume', { t: num(fmt(cur.resumeOff)) }));
+    if (audio.length < 16000) { handlers.done(); return; }
+  }
   if (cur.model.includes('large') && !$('#gpu').checked) setStatus(t('st_large_cpu'));
-  worker.postMessage({ type: 'transcribe', audio, model: cur.model, language: cur.lang || null, task: cur.task, gpu: $('#gpu').checked }, [audio.buffer]);
-};
+  worker.postMessage({ type: 'transcribe', audio, model: cur.model || $('#model').value, language: cur.lang || null, task: cur.task || 'transcribe', gpu: $('#gpu').checked }, [audio.buffer]);
+}
+// কাজ চলার সময় পাতা বন্ধ করতে গেলে সতর্ক করা
+window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- লেখা দেখানো ----------
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 function fmt(t) { t = Math.max(0, t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = Math.floor(t % 60); return (h ? h + ':' + pad(m) : m) + ':' + pad(s); }
 function fmtDur(x) { return x > 90 ? t('min', { n: num(Math.round(x / 60)) }) : t('sec', { n: num(Math.round(x)) }); }
 
+// বক্তা: Colab-এর লিপিতে থাকলে দেখায়; নামে চাপ দিলে পুরো লিপিতে নাম বদলায়
+const spkLabel = k => (cur.spkNames && cur.spkNames[k]) || t('spk', { n: num(k) });
 function rowFor(i) {
   const s = cur.segs[i], row = document.createElement('div');
   row.className = 'seg' + (i === activeIdx ? ' on' : '') + (s.low ? ' low' : ''); row.dataset.i = i;
@@ -254,6 +311,11 @@ function rowFor(i) {
   tx.dir = 'auto'; if (cur.task !== 'translate' && cur.lang) tx.lang = cur.lang;
   tx.textContent = s.text;
   tx.oninput = () => { s.text = tx.textContent; if (s.low) { delete s.low; row.classList.remove('low'); lowCount(); } saveSoon(); };
+  if (s.spk) {
+    const sb = document.createElement('button'); sb.className = 'spk'; sb.textContent = spkLabel(s.spk);
+    sb.title = t('spk_rename'); sb.onclick = () => renameSpk(s.spk);
+    body.append(sb);
+  }
   body.append(tx);
   if (s.tr) { const tr = document.createElement('div'); tr.className = 'tr'; tr.dir = 'auto'; if (cur.trLang) tr.lang = cur.trLang; tr.textContent = s.tr; body.append(tr); }
   const lp = document.createElement('button'); lp.className = 'lp' + (i === loopIdx ? ' act' : ''); lp.textContent = '⟲';
@@ -293,7 +355,7 @@ $('#lowBtn').onclick = () => { onlyLow = !onlyLow; lowCount(); render(); };
 
 function refreshButtons() {
   const has = !!cur?.segs.length && !busy;
-  for (const id of ['srt', 'vtt', 'txt', 'txtP', 'copy', 'trBtn']) $('#' + id).disabled = !has;
+  for (const id of ['srt', 'vtt', 'txt', 'txtP', 'csv', 'docx', 'pdf', 'copy', 'trBtn']) $('#' + id).disabled = !has;
 }
 
 // ---------- প্লেয়ার (নিজের ভিডিও অথবা ইউটিউব) ----------
@@ -364,41 +426,54 @@ $('#cc').onchange = refreshTrack;
 
 // ---------- এক্সপোর্ট ----------
 const ts = (t, sep) => { const ms = Math.round(t * 1000); return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}${sep}${pad(ms % 1000, 3)}`; };
-const line = s => s.text + (s.tr ? '\n' + s.tr : '');
+const sp = s => s.spk ? spkLabel(s.spk) + ': ' : '';
+const line = s => sp(s) + s.text + (s.tr ? '\n' + s.tr : '');
 const toSRT = () => cur.segs.map((s, i) => `${i + 1}\n${ts(s.start, ',')} --> ${ts(s.end, ',')}\n${line(s)}\n`).join('\n');
 const toVTT = () => 'WEBVTT\n\n' + cur.segs.map(s => `${ts(s.start, '.')} --> ${ts(s.end, '.')}\n${line(s)}\n`).join('\n');
 const titleOf = () => (cur.title || (cur.name || t('untitled')).replace(/\.[^.]+$/, '')).trim();
 const modelName = id => { const m = MODELS.find(x => x[0] === id); return m ? t(m[1]).split(' — ')[0] : id; };
+// সময়সহ লাইন
+function timedLines() {
+  return cur.segs.map(s => `[${fmt(s.start)}] ` + sp(s) + s.text + (s.tr ? `\n        → ${s.tr}` : ''));
+}
+// সময় ছাড়া: টানা অনুচ্ছেদ (বক্তা বদলালে, লম্বা বিরতিতে বা ~৭০০ অক্ষরে নতুন অনুচ্ছেদ); অনুবাদ থাকলে লাইন ধরে
+function plainParas() {
+  if (cur.trLang) return cur.segs.map(s => sp(s) + s.text + (s.tr ? `\n    → ${s.tr}` : ''));
+  const sep = ['zh', 'ja'].includes(cur.lang) ? '' : ' ', paras = [];
+  let buf = [], prevEnd = 0, len = 0, prevSpk;
+  for (const s of cur.segs) {
+    if (buf.length && (s.spk !== prevSpk || s.start - prevEnd > 2.5 || len > 700)) { paras.push(buf.join(sep)); buf = []; len = 0; }
+    if (!buf.length && s.spk) buf.push(spkLabel(s.spk) + ':');
+    buf.push(s.text.trim()); len += s.text.length; prevEnd = s.end; prevSpk = s.spk;
+  }
+  if (buf.length) paras.push(buf.join(sep));
+  return paras;
+}
+// শিরোনাম-অংশের তথ্যলাইন (TXT, DOCX, PDF সবখানে একই)
+function metaLines() {
+  const dur = cur.duration || (bulkMode ? 0 : P.dur()) || (cur.segs.at(-1)?.end ?? 0);
+  const nspk = new Set(cur.segs.map(s => s.spk).filter(Boolean)).size;
+  return [
+    t('h_lang') + ': ' + (cur.task === 'translate' ? t('h_en_tr') : cur.lang ? langName(cur.lang) : t('h_auto')) + (cur.trLang ? t('h_with', { l: anyLangName(cur.trLang) }) : ''),
+    t('h_dur') + ': ' + bnNum(fmt(dur)),
+    t('h_lines') + ': ' + bnNum(cur.segs.length),
+    ...(nspk ? [t('h_spk') + ': ' + num(nspk)] : []),
+    t('h_date') + ': ' + new Date(cur.updated || Date.now()).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }),
+    ...(cur.model ? [t('h_model') + ': ' + modelName(cur.model)] : []),
+    cur.youtube ? t('h_yt') + ': ' + (cur.url || 'https://www.youtube.com/watch?v=' + cur.youtube) : t('h_file') + ': ' + (cur.name || ''),
+  ];
+}
+let bulkMode = false;
 function toTXT(withTime = true) {
   const hr = '════════════════════════════════════════';
-  const dur = cur.duration || P.dur() || (cur.segs.at(-1)?.end ?? 0);
   const head = [
     hr,
     t('h_title') + ': ' + titleOf(),
     hr,
-    t('h_lang') + ': ' + (cur.task === 'translate' ? t('h_en_tr') : cur.lang ? langName(cur.lang) : t('h_auto')) + (cur.trLang ? t('h_with', { l: langName(cur.trLang) }) : ''),
-    t('h_dur') + ': ' + bnNum(fmt(dur)),
-    t('h_lines') + ': ' + bnNum(cur.segs.length),
-    t('h_date') + ': ' + new Date(cur.updated || Date.now()).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }),
-    ...(cur.model ? [t('h_model') + ': ' + modelName(cur.model)] : []),
-    cur.youtube ? t('h_yt') + ': ' + (cur.url || 'https://www.youtube.com/watch?v=' + cur.youtube) : t('h_file') + ': ' + (cur.name || ''),
+    ...metaLines(),
     hr, '', '',
   ];
-  let body;
-  if (withTime || cur.trLang) {
-    // সময়সহ (অনুবাদ থাকলে সময় ছাড়া সংস্করণেও লাইন ধরে রাখা হয়, যাতে মূল ও অনুবাদ পাশাপাশি থাকে)
-    body = cur.segs.map(s => (withTime ? `[${fmt(s.start)}] ` : '') + s.text + (s.tr ? `\n${withTime ? '        ' : '    '}→ ${s.tr}` : '')).join(withTime ? '\n' : '\n\n');
-  } else {
-    // সময় ছাড়া: পুরো লিপি টানা অনুচ্ছেদে
-    const sep = ['zh', 'ja'].includes(cur.lang) ? '' : ' ', paras = [];
-    let buf = [], prevEnd = 0, len = 0;
-    for (const s of cur.segs) {
-      if (buf.length && (s.start - prevEnd > 2.5 || len > 700)) { paras.push(buf.join(sep)); buf = []; len = 0; }
-      buf.push(s.text.trim()); len += s.text.length; prevEnd = s.end;
-    }
-    if (buf.length) paras.push(buf.join(sep));
-    body = paras.join('\n\n');
-  }
+  const body = withTime ? timedLines().join('\n') : plainParas().join('\n\n');
   return head.join('\n') + body + '\n\n' + hr + '\n' + t('h_end') + '\n';
 }
 const base = () => (titleOf() || 'shruti').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|&#']/g, ' ').trim() || 'shruti';
@@ -419,8 +494,29 @@ $('#copy').onclick = async () => {
 
 // ---------- অনুবাদ ----------
 const trDlg = $('#trDlg');
+// অনুবাদের জন্য বাড়তি ভাষা (নিজ নিজ ভাষায় নাম) — NLLB মডেল এগুলো পারে
+const EXTRA = [
+  ['es', 'spa_Latn', 'Español'], ['de', 'deu_Latn', 'Deutsch'], ['it', 'ita_Latn', 'Italiano'], ['pt', 'por_Latn', 'Português'],
+  ['nl', 'nld_Latn', 'Nederlands'], ['pl', 'pol_Latn', 'Polski'], ['ru', 'rus_Cyrl', 'Русский'], ['uk', 'ukr_Cyrl', 'Українська'],
+  ['id', 'ind_Latn', 'Bahasa Indonesia'], ['ms', 'zsm_Latn', 'Bahasa Melayu'], ['ps', 'pbt_Arab', 'پښتو'], ['sd', 'snd_Arab', 'سنڌي'],
+  ['pa', 'pan_Guru', 'ਪੰਜਾਬੀ'], ['ckb', 'ckb_Arab', 'کوردی'], ['az', 'azj_Latn', 'Azərbaycan'], ['uz', 'uzn_Latn', 'Oʻzbek'],
+  ['kk', 'kaz_Cyrl', 'Қазақ'], ['ta', 'tam_Taml', 'தமிழ்'], ['te', 'tel_Telu', 'తెలుగు'], ['ml', 'mal_Mlym', 'മലയാളം'],
+  ['gu', 'guj_Gujr', 'ગુજરાતી'], ['mr', 'mar_Deva', 'मराठी'], ['ne', 'npi_Deva', 'नेपाली'], ['si', 'sin_Sinh', 'සිංහල'],
+  ['my', 'mya_Mymr', 'မြန်မာ'], ['th', 'tha_Thai', 'ไทย'], ['vi', 'vie_Latn', 'Tiếng Việt'], ['ko', 'kor_Hang', '한국어'],
+  ['zh-Hant', 'zho_Hant', '繁體中文'], ['sw', 'swh_Latn', 'Kiswahili'], ['so', 'som_Latn', 'Soomaali'], ['ha', 'hau_Latn', 'Hausa'],
+  ['am', 'amh_Ethi', 'አማርኛ'],
+];
+for (const [c, n] of EXTRA) NLLB[c] = n;
+const anyLangName = c => (EXTRA.find(x => x[0] === c) || [])[2] || langName(c);
+function fillTrTgt(val) {
+  const sel = $('#trTgt'), keep = val ?? sel.value;
+  fill(sel, langOpts(false));
+  const g = document.createElement('optgroup'); g.label = t('more_langs');
+  for (const [c, , n] of EXTRA) g.append(new Option(n, c));
+  sel.append(g); if (keep) sel.value = keep;
+}
 fill($('#trSrc'), langOpts(false));
-fill($('#trTgt'), langOpts(false), 'bn');
+fillTrTgt('bn');
 $('#trBtn').onclick = () => {
   $('#trSrc').value = cur.task === 'translate' ? 'en' : (cur.lang || pref.get('trSrc', 'ar'));
   $('#trTgt').value = pref.get('trTgt', 'bn');
@@ -459,9 +555,9 @@ async function drawHist() {
     const o = document.createElement('button'); o.className = 'o';
     o.textContent = p.name;
     const sm = document.createElement('small');
-    sm.textContent = `${p.lang ? langName(p.lang) : t('h_auto')} · ${t('lines', { n: bnNum(p.segs.length) })} · ${new Date(p.updated || p.created).toLocaleDateString(locale())}` + (p.media ? '' : t(p.youtube ? 'yt_tag' : 'novid_tag'));
+    sm.textContent = `${p.lang ? langName(p.lang) : t('h_auto')} · ${t('lines', { n: bnNum(p.segs.length) })} · ${new Date(p.updated || p.created).toLocaleDateString(locale())}` + (p.media ? '' : t(p.youtube ? 'yt_tag' : 'novid_tag')) + (p.partial ? t('partial_tag') : '');
     o.append(sm);
-    o.onclick = () => { if (busy) return; cur = p; showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = !cur.media; histDlg.close(); setStatus(t('st_opened', { n: p.name })); };
+    o.onclick = () => { if (busy) return; cur = p; showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = !cur.media; histDlg.close(); setStatus(t('st_opened', { n: p.name }) + (p.partial && p.media ? ' ' + t('st_partial_hint') : '')); };
     const d = document.createElement('button'); d.textContent = t('del');
     d.onclick = async () => { if (!(await ask(t('ask_del', { n: p.name }), histDlg))) return; await DB.del(p.id); drawHist(); };
     r.append(o, d); box.append(r);
@@ -525,14 +621,238 @@ async function drawStore() {
 }
 askPersist(); markSaved();
 
+// ---------- বক্তার নাম বদলানো ----------
+function askText(msg, value) {
+  return new Promise(res => {
+    const d = document.createElement('dialog');
+    const f = document.createElement('form'); f.method = 'dialog';
+    const p = document.createElement('p'); p.textContent = msg;
+    const inp = document.createElement('input'); inp.type = 'text'; inp.value = value; inp.dir = 'auto'; inp.className = 'tin';
+    const row = document.createElement('div'); row.className = 'row';
+    const y = document.createElement('button'); y.className = 'pri'; y.type = 'submit'; y.textContent = t('ok');
+    const n = document.createElement('button'); n.type = 'button'; n.textContent = t('cancel');
+    row.append(y, n); f.append(p, inp, row); d.append(f); document.body.append(d);
+    const done = v => { d.close(); d.remove(); res(v); };
+    f.onsubmit = e => { e.preventDefault(); done(inp.value.trim()); };
+    n.onclick = () => done(null); d.oncancel = () => done(null);
+    d.showModal(); inp.select();
+  });
+}
+async function renameSpk(k) {
+  const v = await askText(t('spk_rename'), spkLabel(k));
+  if (v === null) return;
+  cur.spkNames = cur.spkNames || {};
+  if (v) cur.spkNames[k] = v; else delete cur.spkNames[k];
+  render(); refreshTrack(); save();
+}
+
+// ---------- আরও এক্সপোর্ট: CSV, DOCX (Word), PDF ----------
+const csvCell = v => '"' + String(v).replace(/"/g, '""') + '"';
+const toCSV = () => [[t('c_start'), t('c_end'), t('c_spk'), t('c_text'), t('c_tr')].map(csvCell).join(',')]
+  .concat(cur.segs.map(s => [fmt(s.start), fmt(s.end), s.spk ? spkLabel(s.spk) : '', s.text, s.tr || ''].map(csvCell).join(','))).join('\r\n');
+$('#csv').onclick = () => download(toCSV(), '.csv', 'text/csv');
+
+// ছোট ZIP লেখক (সংকোচন ছাড়া) — DOCX ও একসাথে অনেক ফাইলের জন্য
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], cent = []; let off = 0;
+  const d = new Date(), dt = ((d.getFullYear() - 1980) << 25) | ((d.getMonth() + 1) << 21) | (d.getDate() << 16) | (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  for (const [name, data] of files) {
+    const nb = enc.encode(name), body = typeof data === 'string' ? enc.encode(data) : data, crc = crc32(body);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint32(10, dt, true); h.setUint32(14, crc, true); h.setUint32(18, body.length, true); h.setUint32(22, body.length, true);
+    h.setUint16(26, nb.length, true); h.setUint16(28, 0, true);
+    parts.push(new Uint8Array(h.buffer), nb, body);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint32(12, dt, true); c.setUint32(16, crc, true); c.setUint32(20, body.length, true); c.setUint32(24, body.length, true);
+    c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+    cent.push(new Uint8Array(c.buffer), nb);
+    off += 30 + nb.length + body.length;
+  }
+  const csize = cent.reduce((a, x) => a + x.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cent, new Uint8Array(e.buffer)], { type: 'application/zip' });
+}
+const xe = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function toDOCX() {
+  const rtl = ['ar', 'ur', 'fa'].includes(cur.lang) && cur.task !== 'translate';
+  const para = (text, size, bold) => {
+    const runs = String(text).split('\n').map((ln, i) => (i ? '<w:r><w:br/></w:r>' : '') +
+      `<w:r><w:rPr>${bold ? '<w:b/><w:bCs/>' : ''}${rtl ? '<w:rtl/>' : ''}<w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/></w:rPr><w:t xml:space="preserve">${xe(ln)}</w:t></w:r>`).join('');
+    return `<w:p><w:pPr>${rtl ? '<w:bidi/>' : ''}<w:spacing w:after="160"/></w:pPr>${runs}</w:p>`;
+  };
+  const body = [para(titleOf(), 18, true), ...metaLines().map(m => para(m, 10)), para('', 10), ...plainParas().map(x => para(x, 13))].join('');
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  return makeZip([
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+    ['word/document.xml', doc],
+  ]);
+}
+function saveBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$('#docx').onclick = () => saveBlob(toDOCX(), base() + '.docx');
+// PDF: ছাপার পাতা তৈরি করে ব্রাউজারের "Save as PDF" — সব ভাষার হরফ ঠিকমতো আসে
+$('#pdf').onclick = () => {
+  const pa = $('#printArea'); pa.innerHTML = '';
+  pa.lang = cur.task === 'translate' ? 'en' : (cur.lang || ''); pa.dir = ['ar', 'ur', 'fa'].includes(pa.lang) ? 'rtl' : 'auto';
+  const h = document.createElement('h1'); h.textContent = titleOf(); pa.append(h);
+  const m = document.createElement('div'); m.className = 'pmeta'; m.textContent = metaLines().join('  ·  '); pa.append(m);
+  for (const x of plainParas()) { const p = document.createElement('p'); p.textContent = x; pa.append(p); }
+  setStatus(t('pdf_hint'));
+  setTimeout(() => { try { window.print(); } catch { setStatus(t('pdf_err')); } }, 100);
+};
+
+// ---------- সংরক্ষিত সব কাজ একসাথে ZIP-এ ----------
+$('#zipAll').onclick = async () => {
+  let all = []; try { all = await DB.all(); } catch {}
+  all = all.filter(p => p.segs?.length);
+  if (!all.length) { setStatus(t('hist_empty')); return; }
+  const keep = cur, files = [], used = new Set();
+  bulkMode = true;
+  try {
+    for (const p of all) {
+      cur = p;
+      let b = base(), k = 2; while (used.has(b)) b = base() + ' ' + k++; used.add(b);
+      files.push([b + t('suf_t') + '.txt', '\ufeff' + toTXT(true)], [b + t('suf_p') + '.txt', '\ufeff' + toTXT(false)], [b + '.srt', toSRT()]);
+    }
+  } finally { cur = keep; bulkMode = false; }
+  saveBlob(makeZip(files), 'Shruti ' + new Date().toLocaleDateString('en-CA') + '.zip');
+  setStatus(t('zip_done', { n: num(all.length) }));
+};
+
+// ---------- শ্রুতি সার্ভার (Hugging Face) ----------
+const SRV_MODELS = [['turbo', 'srv_m_turbo'], ['large', 'srv_m_large'], ['medium', 'srv_m_medium'], ['small', 'srv_m_small']];
+// Hugging Face-এর পাতার ঠিকানা দিলেও আসল সার্ভারের ঠিকানায় বদলে নেয়
+function normSrv(u) {
+  u = String(u || '').trim();
+  const m = u.match(/huggingface\.co\/spaces\/([^/]+)\/([^/?#]+)/i);
+  if (m) u = `https://${m[1]}-${m[2]}.hf.space`.toLowerCase().replace(/[_.](?=[^/]*\.hf\.space)/g, '-');
+  if (u && !/^https?:\/\//.test(u)) u = 'https://' + u;
+  return u.replace(/\/+$/, '');
+}
+const srv = { url: pref.get('srvUrl', ''), key: pref.get('srvKey', ''), jobs: [], timer: 0 };
+$('#srvUrl').value = srv.url; $('#srvKey').value = srv.key;
+if (!srv.url) $('#srvSet').open = true;
+async function api(path, opt = {}) {
+  if (!srv.url) throw new Error(t('srv_need'));
+  const r = await fetch(srv.url + path, { ...opt, headers: { 'X-Key': srv.key, ...(opt.headers || {}) } });
+  if (r.status === 401) throw new Error(t('srv_badkey'));
+  if (!r.ok) { let m = r.status; try { m = (await r.json()).detail || m; } catch {} throw new Error(String(m)); }
+  return r.json();
+}
+function srvSave() {
+  srv.url = normSrv($('#srvUrl').value); srv.key = $('#srvKey').value.trim();
+  $('#srvUrl').value = srv.url; pref.set('srvUrl', srv.url); pref.set('srvKey', srv.key);
+}
+$('#srvUrl').onchange = srvSave; $('#srvKey').onchange = srvSave;
+$('#srvTest').onclick = async () => {
+  srvSave(); const st = $('#srvState'); st.textContent = '…';
+  try { const p = await api('/api/ping'); st.textContent = t('srv_ok', { n: num(p.threads || 2) }); setStatus(st.textContent); $('#srvSet').open = false; pollJobs(); }
+  catch (e) { st.textContent = t('srv_fail') + ' ' + (e.message || e); }
+};
+fill($('#srvModel'), SRV_MODELS.map(([v, k]) => [v, t(k)]), pref.get('srvModel', 'turbo'));
+fill($('#srvLang'), langOpts(), pref.get('srvLang', ''));
+$('#srvModel').onchange = e => pref.set('srvModel', e.target.value);
+$('#srvLang').onchange = e => pref.set('srvLang', e.target.value);
+
+// ফাইল পাঠানো (আপলোডের অগ্রগতি দেখাতে XMLHttpRequest)
+function upload(fd) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest(); x.open('POST', srv.url + '/api/jobs'); x.setRequestHeader('X-Key', srv.key);
+    x.upload.onprogress = e => { if (e.lengthComputable) { $('#srvUp').style.width = Math.round(e.loaded / e.total * 100) + '%'; setStatus(t('st_upload', { p: num(Math.round(e.loaded / e.total * 100)) })); } };
+    x.onload = () => x.status < 300 ? res(JSON.parse(x.responseText)) : rej(new Error(x.status === 401 ? t('srv_badkey') : String(x.status)));
+    x.onerror = () => rej(new Error(t('srv_fail')));
+    x.send(fd);
+  });
+}
+function jobForm(extra) {
+  const fd = new FormData();
+  fd.append('lang', $('#srvLang').value); fd.append('model', $('#srvModel').value);
+  fd.append('accuracy', 'best'); fd.append('islamic', '1'); fd.append('restore', $('#denoise').checked ? '1' : '0');
+  for (const k in extra) fd.append(k, extra[k]);
+  return fd;
+}
+$('#srvFileBtn').onclick = () => { if (!srv.url) { $('#srvSet').open = true; setStatus(t('srv_need')); return; } $('#srvFile').click(); };
+$('#srvFile').onchange = async e => {
+  const fs = [...e.target.files]; e.target.value = '';
+  if (!fs.length) return;
+  $('#srvUpBar').hidden = false;
+  try {
+    for (const [i, f] of fs.entries()) {
+      $('#srvUp').style.width = '0';
+      if (fs.length > 1) setStatus(t('q_tag', { i: num(i + 1), n: num(fs.length) }));
+      await upload(jobForm({ file: f, title: f.name.replace(/\.[^.]+$/, '') }));
+    }
+    setStatus(t('st_uploaded'));
+  } catch (err) { setStatus(t('srv_fail') + ' ' + (err.message || err)); }
+  $('#srvUpBar').hidden = true; pollJobs();
+};
+$('#srvYtBtn').onclick = async () => {
+  const link = $('#ytUrl').value.trim();
+  if (!ytId(link)) { setStatus(t('st_bad_yt')); $('#ytUrl').focus(); return; }
+  try { await api('/api/jobs', { method: 'POST', body: jobForm({ url: link }) }); setStatus(t('st_uploaded')); pollJobs(); }
+  catch (err) { setStatus(t('srv_fail') + ' ' + (err.message || err)); }
+};
+
+// সার্ভারের কাজের তালিকা; শেষ হওয়া কাজ নিজে থেকেই অ্যাপের "সংরক্ষিত কাজ"-এ চলে আসে
+const imported = new Set(pref.get('srvImported', []));
+async function importJob(id, open) {
+  const d = await api('/api/jobs/' + encodeURIComponent(id));
+  const p = projectFromData(d, d.title); p.id = 'srv-' + id; p.updated = Date.now();
+  await DB.put(p).catch(() => {});
+  imported.add(id); pref.set('srvImported', [...imported].slice(-500));
+  if (open && !busy) { cur = p; showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = true; setStatus(t('st_opened_n', { n: num(p.segs.length) })); }
+  return p;
+}
+function drawJobs() {
+  const box = $('#srvJobs'); box.innerHTML = '';
+  if (!srv.jobs.length) { const e = document.createElement('p'); e.className = 'note'; e.textContent = t(srv.url ? 'srv_none' : 'srv_need'); box.append(e); return; }
+  for (const j of srv.jobs) {
+    const el = document.createElement('div'); el.className = 'job';
+    const b = document.createElement('b'); b.textContent = j.title || j.id; b.dir = 'auto';
+    const sm = document.createElement('small');
+    const pct = num(Math.round((j.progress || 0) * 100));
+    sm.textContent = t('s_' + j.status, { p: pct }) + (j.lines ? ' · ' + t('lines', { n: num(j.lines) }) : '') + (j.duration ? ' · ' + num(fmt(j.duration)) : '') + (j.error ? ' · ' + j.error : '');
+    el.append(b, sm);
+    if (j.status === 'running' || j.status === 'queued') { const bar = document.createElement('div'); bar.className = 'bar'; const i = document.createElement('i'); i.style.width = (j.progress || 0) * 100 + '%'; bar.append(i); el.append(bar); }
+    const row = document.createElement('div'); row.className = 'row';
+    const btn = (k, fn, pri) => { const x = document.createElement('button'); x.textContent = t(k); if (pri) x.className = 'pri'; x.onclick = async () => { try { await fn(); } catch (e) { setStatus(t('srv_fail') + ' ' + (e.message || e)); } pollJobs(); }; row.append(x); };
+    if (j.status === 'done') btn('j_open', () => importJob(j.id, true), true);
+    if (j.status === 'running' || j.status === 'queued') btn('j_stop', () => api(`/api/jobs/${j.id}/cancel`, { method: 'POST' }));
+    if (j.status === 'error' || j.status === 'cancelled') btn('j_retry', () => api(`/api/jobs/${j.id}/retry`, { method: 'POST' }));
+    btn('j_del', async () => { if (await ask(t('ask_del', { n: j.title || j.id }))) await api(`/api/jobs/${j.id}`, { method: 'DELETE' }); });
+    el.append(row); box.append(el);
+  }
+}
+async function pollJobs() {
+  clearTimeout(srv.timer);
+  if (!srv.url) { drawJobs(); return; }
+  try {
+    srv.jobs = await api('/api/jobs');
+    for (const j of srv.jobs) if (j.status === 'done' && !imported.has(j.id)) { try { await importJob(j.id, false); setStatus(t('srv_imported', { n: j.title || j.id })); } catch {} }
+  } catch (e) { $('#srvState').textContent = t('srv_fail') + ' ' + (e.message || e); }
+  drawJobs();
+  const active = srv.jobs.some(j => j.status === 'running' || j.status === 'queued');
+  srv.timer = setTimeout(pollJobs, active ? 6000 : 60000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && srv.url) pollJobs(); });
+
 // ---------- ইন্টারফেসের ভাষা ----------
 function rateLabels() { for (const o of $('#rate').options) o.textContent = num(o.value) + '×'; }
 function applyLang(l) {
   setUI(l); pref.set('ui', ui); applyStatic();
   for (const b of $('#uil').children) b.setAttribute('aria-pressed', String(b.dataset.l === ui));
   fill($('#lang'), langOpts()); fill($('#model'), modelOpts()); markSaved();
-  fill($('#trSrc'), langOpts(false)); fill($('#trTgt'), langOpts(false));
-  rateLabels(); render(); refreshTrack();
+  fill($('#trSrc'), langOpts(false)); fillTrTgt();
+  fill($('#srvModel'), SRV_MODELS.map(([v, k]) => [v, t(k)])); fill($('#srvLang'), langOpts());
+  rateLabels(); render(); refreshTrack(); drawJobs();
   if (!busy) setStatus(cur ? (cur.media ? t('st_ready') : '') : t('st_init'));
 }
 for (const [code, name] of UI_LANGS) {
@@ -544,6 +864,8 @@ for (const [code, name] of UI_LANGS) {
   const saved = pref.get('ui', ''), dev = (navigator.language || '').slice(0, 2);
   applyLang(saved || (UI_LANGS.some(x => x[0] === dev) ? dev : 'bn'));
 }
+
+pollJobs();
 
 // ---------- অফলাইন (PWA) ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

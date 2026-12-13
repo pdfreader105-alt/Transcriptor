@@ -61,7 +61,13 @@ header button{background:transparent;color:#fff;border-color:rgba(255,255,255,.6
 main{padding-block:18px 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 @media(min-width:960px){main{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}}
 .left{display:grid;gap:18px}
-.yt h2{font-size:20px}
+.yt h2,.srv h2{font-size:20px}
+.srv input{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 10px;width:100%}
+.srv details{margin:6px 0 10px}.srv summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.job{border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:6px}
+.job b{overflow-wrap:anywhere}.job small{color:var(--mute)}
+.job .bar{margin-top:0}.job .row{margin-top:0}
+.job button{min-height:38px;font-size:14px}
 .yt input{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 10px;width:100%;margin-top:6px}
 a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;text-decoration:none;border:1px solid var(--acc);background:var(--acc);color:var(--accInk);font-weight:700}
 #ytBox{aspect-ratio:16/9;width:100%;border-radius:12px;overflow:hidden;background:#000;margin-top:10px}
@@ -89,7 +95,7 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
     <div class="drop" id="drop" tabindex="0" role="button" data-ia="drop_aria" aria-label="ফাইল বেছে নিন">
       <b data-i="drop_b">ভিডিও বা অডিও ফাইল এখানে ছাড়ুন</b>
       <small data-i="drop_s">অথবা চাপ দিয়ে বেছে নিন — mp4, webm, mkv, mp3, m4a, wav</small>
-      <input type="file" id="file" accept="video/*,audio/*" hidden>
+      <input type="file" id="file" accept="video/*,audio/*" multiple hidden>
     </div>
     <div class="row">
       <button id="recBtn" data-i="rec">মাইক্রোফোনে রেকর্ড</button>
@@ -115,6 +121,7 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
       <label class="f"><span data-i="task_lbl">কাজ</span><select id="task"><option value="transcribe" data-i="task_tr">যে ভাষায় বলা, সেভাবেই লেখা</option><option value="translate" data-i="task_en">সরাসরি ইংরেজিতে অনুবাদ</option></select></label>
       <label class="chk"><input type="checkbox" id="gpu" checked> <span data-i="gpu">GPU থাকলে ব্যবহার করো</span></label>
       <label class="chk"><input type="checkbox" id="autoTxt" checked> <span data-i="auto_txt">শেষ হলে দুটো TXT নিজে থেকেই ডাউনলোড</span></label>
+      <label class="chk"><input type="checkbox" id="denoise"> <span data-i="denoise">আওয়াজ কমাও (শোঁ শোঁ শব্দ থাকলে)</span></label>
     </div>
     <div class="row">
       <button class="pri" id="go" disabled data-i="go">লিপি তৈরি শুরু</button>
@@ -139,6 +146,29 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
     </div>
     <p class="note" data-i="yt_note2">.shruti.json খুললে ইউটিউব ভিডিও এখানে চলবে আর লেখা তার সাথে মিলে এগোবে — গতি কমানো, লাইন বারবার বাজানো, অনুবাদ সবই কাজ করবে।</p>
   </div>
+
+  <div class="card srv">
+    <h2 data-i="srv_h">শ্রুতি সার্ভার</h2>
+    <p class="note" data-i="srv_note"></p>
+    <details id="srvSet">
+      <summary data-i="srv_settings">সার্ভার সেটিং</summary>
+      <label class="f"><span data-i="srv_url">সার্ভারের ঠিকানা</span><input type="url" id="srvUrl" dir="ltr" placeholder="https://…hf.space"></label>
+      <label class="f"><span data-i="srv_key">গোপন কী</span><input type="password" id="srvKey" dir="ltr" autocomplete="off"></label>
+      <div class="row"><button id="srvTest" data-i="srv_test">সংযোগ পরীক্ষা</button><span id="srvState" class="note"></span></div>
+    </details>
+    <div class="grid2">
+      <label class="f"><span data-i="srv_model">সার্ভারের মডেল</span><select id="srvModel"></select></label>
+      <label class="f"><span data-i="lang_lbl">ভিডিওর ভাষা</span><select id="srvLang"></select></label>
+    </div>
+    <div class="row">
+      <button class="pri" id="srvFileBtn" data-i="srv_send_file">ফাইল বেছে সার্ভারে পাঠাও</button>
+      <input type="file" id="srvFile" accept="video/*,audio/*" multiple hidden>
+      <button id="srvYtBtn" data-i="srv_send_yt">ওপরের ইউটিউব লিংক সার্ভারে পাঠাও</button>
+    </div>
+    <div class="bar" id="srvUpBar" hidden><i id="srvUp"></i></div>
+    <h2 style="font-size:17px;margin-top:14px" data-i="srv_jobs">সার্ভারের কাজ</h2>
+    <div id="srvJobs" class="hist"></div>
+  </div>
 </section>
 
 <style>
@@ -150,6 +180,16 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
 #segs{margin-top:14px;display:grid;gap:2px;font-size:var(--fs,18px)}
 .seg{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:10px 8px;border-radius:10px;align-items:start}
 .seg.on{background:var(--hi)}
+.seg .spk{min-height:28px;padding:0 10px;font-size:13px;font-weight:700;border-radius:14px;background:var(--hi);border-color:transparent;color:var(--acc);margin-bottom:4px}
+.tin{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 10px;width:100%}
+#printArea{display:none}
+@media print{
+  body>*:not(#printArea){display:none!important}
+  #printArea{display:block;color:#000;background:#fff;font-size:13pt;line-height:1.7}
+  #printArea h1{font-size:20pt;margin:0 0 6pt}
+  #printArea .pmeta{font-size:9pt;color:#444;margin-bottom:14pt}
+  #printArea p{margin:0 0 9pt;white-space:pre-wrap;break-inside:avoid-page}
+}
 .seg.low .tx{background:light-dark(#fff3b0,#4a3f10);border-inline-start:3px solid #e0a800}
 .seg .t{font:600 13px/1 "Schibsted Grotesk",sans-serif;min-height:36px;padding:0 8px;color:var(--acc);border-color:transparent;background:transparent;font-variant-numeric:tabular-nums}
 .seg .tx{outline:none;border-radius:6px;padding:2px 4px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -175,6 +215,9 @@ video{width:100%;max-height:52vh;background:#000;border-radius:12px;display:bloc
     <button id="vtt" disabled>.vtt</button>
     <button id="txt" disabled data-i="txt_t">TXT সময়সহ</button>
     <button id="txtP" disabled data-i="txt_p">TXT সময় ছাড়া</button>
+    <button id="docx" disabled>DOCX</button>
+    <button id="pdf" disabled>PDF</button>
+    <button id="csv" disabled>CSV</button>
     <button id="copy" disabled data-i="copy">কপি</button>
     <button id="lowBtn" hidden>🟡 সন্দেহজনক লাইন</button>
   </div>
@@ -210,9 +253,10 @@ dialog h2{font-size:22px;margin-bottom:10px}
   <div class="hist" id="hist"></div>
   <h2 style="font-size:18px;margin:16px 0 6px" data-i="store_h">সংরক্ষিত মডেল</h2>
   <div class="hist" id="store"></div>
-  <div class="row"><button id="histX" data-i="close">বন্ধ</button></div>
+  <div class="row"><button id="zipAll" data-i="zip_all">সব কাজ ZIP-এ নামাও</button><button id="histX" data-i="close">বন্ধ</button></div>
 </dialog>
 
+<div id="printArea"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
