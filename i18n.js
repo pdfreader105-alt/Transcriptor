@@ -21,6 +21,7 @@ const LN = {
 
 const S = {
 bn: {
+  st_too_long: 'ফাইলটি {m} মিনিটের — এই ফোনে অ্যাপের ভেতরে সর্বোচ্চ {x} মিনিট নিরাপদে করা যায়, এর বেশি হলে ফোনের মেমরি ফুরিয়ে পাতা রিলোড হয়। লম্বা ফাইল Colab দিয়ে করুন।',
   srv_h: 'শ্রুতি সার্ভার', srv_settings: 'সার্ভার সেটিং', srv_url: 'সার্ভারের ঠিকানা', srv_key: 'গোপন কী', srv_test: 'সংযোগ পরীক্ষা',
   srv_note: 'ফাইল বা ইউটিউব লিংক আপনার নিজের Hugging Face সার্ভারে যায়, সেখানেই লিপি হয় — অ্যাপ বন্ধ করে চলে গেলেও কাজ চলতে থাকে। শেষ হলে লিপি নিজে থেকেই "সংরক্ষিত কাজ"-এ চলে আসবে। সার্ভারে GPU নেই, তাই ১ ঘণ্টার অডিওতে মোটামুটি ১–২ ঘণ্টা লাগে।',
   srv_model: 'সার্ভারের মডেল', srv_send_file: 'ফাইল বেছে সার্ভারে পাঠাও', srv_send_yt: 'ওপরের ইউটিউব লিংক সার্ভারে পাঠাও', srv_jobs: 'সার্ভারের কাজ',
@@ -91,6 +92,7 @@ bn: {
   no_models: 'এখনো কোনো মডেল সংরক্ষিত নেই।', ask_del_model: '"{n}" মুছে ফেললে পরেরবার আবার ডাউনলোড লাগবে। মুছবেন?',
 },
 en: {
+  st_too_long: 'This file is {m} minutes long — on this phone the app can safely handle up to {x} minutes; longer files run out of memory and the page reloads. Use Colab for long files.',
   srv_h: 'Shruti server', srv_settings: 'Server settings', srv_url: 'Server address', srv_key: 'Secret key', srv_test: 'Test connection',
   srv_note: 'Files or YouTube links go to your own Hugging Face server and are transcribed there — the work keeps going even after you close the app. Finished transcripts appear in “Saved work” automatically. The server has no GPU, so one hour of audio takes roughly 1–2 hours.',
   srv_model: 'Server model', srv_send_file: 'Choose files and send to server', srv_send_yt: 'Send the YouTube link above to server', srv_jobs: 'Server jobs',
@@ -161,6 +163,7 @@ en: {
   no_models: 'No models saved yet.', ask_del_model: 'If you delete “{n}”, it must be downloaded again next time. Delete?',
 },
 ar: {
+  st_too_long: 'مدة الملف {m} دقيقة — يستطيع التطبيق على هذا الهاتف معالجة {x} دقيقة بأمان؛ الأطول تنفد معه الذاكرة وتُعاد الصفحة. استخدم Colab للملفات الطويلة.',
   srv_h: 'خادم شروتي', srv_settings: 'إعدادات الخادم', srv_url: 'عنوان الخادم', srv_key: 'المفتاح السري', srv_test: 'اختبار الاتصال',
   srv_note: 'تذهب الملفات أو روابط يوتيوب إلى خادمك الخاص على Hugging Face ويتم التفريغ هناك — يستمر العمل حتى بعد إغلاق التطبيق. تظهر النصوص المكتملة في «الأعمال المحفوظة» تلقائيًا. لا يوجد GPU في الخادم، لذا تستغرق ساعة الصوت نحو ساعة إلى ساعتين.',
   srv_model: 'نموذج الخادم', srv_send_file: 'اختر ملفات وأرسلها إلى الخادم', srv_send_yt: 'أرسل رابط يوتيوب أعلاه إلى الخادم', srv_jobs: 'أعمال الخادم',
@@ -231,6 +234,7 @@ ar: {
   no_models: 'لا توجد نماذج محفوظة بعد.', ask_del_model: 'إذا حذفت «{n}» فسيلزم تنزيله من جديد. حذف؟',
 },
 hi: {
+  st_too_long: 'फ़ाइल {m} मिनट की है — इस फ़ोन पर ऐप सुरक्षित रूप से {x} मिनट तक संभाल सकता है; इससे लंबी फ़ाइल में मेमोरी ख़त्म होकर पेज रीलोड होता है। लंबी फ़ाइलें Colab से करें।',
   srv_h: 'श्रुति सर्वर', srv_settings: 'सर्वर सेटिंग', srv_url: 'सर्वर का पता', srv_key: 'गुप्त कुंजी', srv_test: 'कनेक्शन जाँचें',
   srv_note: 'फ़ाइल या YouTube लिंक आपके अपने Hugging Face सर्वर पर जाते हैं और वहीं लिप्यंतरण होता है — ऐप बंद करने पर भी काम चलता रहता है। पूरा होने पर लिखावट अपने-आप "सहेजा गया काम" में आ जाएगी। सर्वर में GPU नहीं है, इसलिए 1 घंटे के ऑडियो में लगभग 1–2 घंटे लगते हैं।',
   srv_model: 'सर्वर का मॉडल', srv_send_file: 'फ़ाइल चुनकर सर्वर पर भेजें', srv_send_yt: 'ऊपर का YouTube लिंक सर्वर पर भेजें', srv_jobs: 'सर्वर के काम',
@@ -301,6 +305,7 @@ hi: {
   no_models: 'अभी कोई मॉडल सहेजा नहीं गया।', ask_del_model: '"{n}" हटाने पर अगली बार फिर डाउनलोड करना होगा। हटाएँ?',
 },
 ur: {
+  st_too_long: 'فائل {m} منٹ کی ہے — اس فون پر ایپ محفوظ طریقے سے {x} منٹ تک سنبھال سکتی ہے؛ اس سے لمبی فائل میں میموری ختم ہو کر صفحہ ری لوڈ ہوتا ہے۔ لمبی فائلیں Colab سے کریں۔',
   srv_h: 'شروتی سرور', srv_settings: 'سرور کی ترتیبات', srv_url: 'سرور کا پتہ', srv_key: 'خفیہ کلید', srv_test: 'کنکشن جانچیں',
   srv_note: 'فائل یا یوٹیوب لنک آپ کے اپنے Hugging Face سرور پر جاتے ہیں اور وہیں تحریر بنتی ہے — ایپ بند کرنے کے بعد بھی کام جاری رہتا ہے۔ مکمل ہونے پر تحریر خودبخود «محفوظ کام» میں آ جائے گی۔ سرور میں GPU نہیں، اس لیے ایک گھنٹے کے آڈیو میں تقریباً ۱–۲ گھنٹے لگتے ہیں۔',
   srv_model: 'سرور کا ماڈل', srv_send_file: 'فائل منتخب کر کے سرور پر بھیجیں', srv_send_yt: 'اوپر والا یوٹیوب لنک سرور پر بھیجیں', srv_jobs: 'سرور کے کام',

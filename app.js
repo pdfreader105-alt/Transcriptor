@@ -11,22 +11,38 @@ const bnNum = num;
 // ---------- সংরক্ষণ (IndexedDB) ----------
 const DB = (() => {
   let p;
+  // সংস্করণ ২: লেখা ('p') আর ভিডিও ('m') আলাদা — ভিডিও একবারই লেখা হয়, লেখা বারবার সংরক্ষণে ফোন ভারী হয় না
   const open = () => p || (p = new Promise((res, rej) => {
-    const r = indexedDB.open('shruti', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('p', { keyPath: 'id' });
+    const r = indexedDB.open('shruti', 2);
+    r.onupgradeneeded = e => {
+      const db = r.result, tx = r.transaction;
+      if (!db.objectStoreNames.contains('p')) db.createObjectStore('p', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('m')) db.createObjectStore('m', { keyPath: 'id' });
+      if (e.oldVersion >= 1) {                 // আগের সংরক্ষিত কাজ থেকে ভিডিও আলাদা করা
+        const ps = tx.objectStore('p'), ms = tx.objectStore('m');
+        ps.openCursor().onsuccess = ev => {
+          const c = ev.target.result; if (!c) return;
+          const v = c.value;
+          if (v.media) { ms.put({ id: v.id, blob: v.media }); v.media = null; v.hasMedia = true; c.update(v); }
+          c.continue();
+        };
+      }
+    };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   }));
-  const tx = async (mode, fn) => {
+  const tx = async (store, mode, fn) => {
     const db = await open();
     return new Promise((res, rej) => {
-      const t = db.transaction('p', mode), r = fn(t.objectStore('p'));
+      const t = db.transaction(store, mode), r = fn(t.objectStore(store));
       t.oncomplete = () => res(r?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
     });
   };
   return {
-    put: o => tx('readwrite', s => s.put(o)),
-    del: id => tx('readwrite', s => s.delete(id)),
-    all: () => tx('readonly', s => s.getAll()),
+    put: o => tx('p', 'readwrite', s => s.put({ ...o, media: null })),
+    del: id => Promise.all([tx('p', 'readwrite', s => s.delete(id)), tx('m', 'readwrite', s => s.delete(id))]),
+    all: () => tx('p', 'readonly', s => s.getAll()),
+    putMedia: (id, blob) => tx('m', 'readwrite', s => s.put({ id, blob })),
+    getMedia: id => tx('m', 'readonly', s => s.get(id)).then(r => r?.blob || null),
   };
 })();
 const pref = {
@@ -238,24 +254,44 @@ $('#recBtn').onclick = async () => {
 };
 
 // ---------- অডিও বের করা (১৬kHz mono) ----------
+// ফাইলের দৈর্ঘ্য (পুরো ফাইল মেমরিতে না তুলে)
+function mediaDuration(file) {
+  return new Promise(res => {
+    const el = document.createElement('video'), u = URL.createObjectURL(file);
+    const done = d => { URL.revokeObjectURL(u); res(isFinite(d) && d > 0 ? d : 0); };
+    el.preload = 'metadata'; el.onloadedmetadata = () => done(el.duration); el.onerror = () => done(0);
+    setTimeout(() => done(0), 8000); el.src = u;
+  });
+}
+// ফোনের মেমরি অনুযায়ী অ্যাপের ভেতরে সর্বোচ্চ কত মিনিট নিরাপদ
+const maxMinutes = () => { const gb = navigator.deviceMemory || 4; return gb <= 2 ? 15 : gb <= 4 ? 30 : 60; };
+// অডিও বের করা — সরাসরি ১৬kHz-এ, যাতে মেমরি কম লাগে
 async function decode(blob) {
-  const buf = await blob.arrayBuffer();
+  let buf = await blob.arrayBuffer();
   const AC = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AC();
+  let ctx; try { ctx = new AC({ sampleRate: 16000 }); } catch { ctx = new AC(); }
   let ab;
-  try { ab = await ctx.decodeAudioData(buf); } finally { ctx.close?.(); }
-  const len = Math.ceil(ab.duration * 16000);
-  const off = new OfflineAudioContext(1, len, 16000);
-  const src = off.createBufferSource(); src.buffer = ab;
-  if ($('#denoise').checked) {
-    // আওয়াজ কমানো: খুব নিচু গুমগুম ও খুব উঁচু শোঁ শোঁ কাটা, তারপর আওয়াজের মাত্রা সমান করা
-    const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80;
-    const lp = off.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7600;
-    const cp = off.createDynamicsCompressor(); cp.threshold.value = -30; cp.ratio.value = 4;
-    src.connect(hp); hp.connect(lp); lp.connect(cp); cp.connect(off.destination);
-  } else src.connect(off.destination);
-  src.start();
-  const out = await off.startRendering(), d = out.getChannelData(0);
+  try { ab = await ctx.decodeAudioData(buf); } finally { buf = null; ctx.close?.(); }
+  let d;
+  if (ab.sampleRate === 16000 && !$('#denoise').checked) {
+    d = new Float32Array(ab.length);
+    const n = ab.numberOfChannels, tmp = n > 1 ? new Float32Array(ab.length) : null;
+    if (n === 1) ab.copyFromChannel(d, 0);
+    else for (let c = 0; c < n; c++) { ab.copyFromChannel(tmp, c); for (let i = 0; i < d.length; i++) d[i] += tmp[i] / n; }
+  } else {
+    const off = new OfflineAudioContext(1, Math.ceil(ab.duration * 16000), 16000);
+    const src = off.createBufferSource(); src.buffer = ab;
+    if ($('#denoise').checked) {
+      // আওয়াজ কমানো: খুব নিচু গুমগুম ও খুব উঁচু শোঁ শোঁ কাটা, তারপর আওয়াজের মাত্রা সমান করা
+      const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80;
+      const lp = off.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7600;
+      const cp = off.createDynamicsCompressor(); cp.threshold.value = -30; cp.ratio.value = 4;
+      src.connect(hp); hp.connect(lp); lp.connect(cp); cp.connect(off.destination);
+    } else src.connect(off.destination);
+    src.start();
+    d = new Float32Array((await off.startRendering()).getChannelData(0));
+  }
+  ab = null;
   let pk = 0; for (let i = 0; i < d.length; i += 8) pk = Math.max(pk, Math.abs(d[i]));
   if (pk > 0.01 && pk < 0.7) { const g = 0.9 / pk; for (let i = 0; i < d.length; i++) d[i] *= g; }
   return d;
@@ -278,6 +314,11 @@ async function startASR(resume = false) {
     cur.segs = []; cur.resumeOff = 0; cur.lang = $('#lang').value; cur.model = $('#model').value; cur.task = $('#task').value;
   }
   render(); refreshTrack();
+  const durS = await mediaDuration(cur.media);
+  if (durS / 60 > maxMinutes()) {               // ফোনে ক্র্যাশ ঠেকাতে: লম্বা ফাইল Colab-এ
+    setStatus(t('st_too_long', { m: num(Math.round(durS / 60)), x: num(maxMinutes()) }));
+    queue = []; qTotal = 0; endBusy(); return;
+  }
   setStatus(t('st_decode'));
   let audio;
   try { audio = await decode(cur.media); }
@@ -538,8 +579,10 @@ function saveSoon() { clearTimeout(saveT); saveT = setTimeout(() => { save(); re
 async function save() {
   if (!cur || !cur.segs.length) return;
   cur.updated = Date.now();
-  try { await DB.put(cur); }
-  catch { try { await DB.put({ ...cur, media: null }); setStatus(t('st_space')); } catch {} }
+  if (cur.media && !cur.hasMedia) {            // ভিডিও শুধু প্রথমবার
+    try { await DB.putMedia(cur.id, cur.media); cur.hasMedia = true; } catch { setStatus(t('st_space')); }
+  }
+  try { await DB.put(cur); } catch {}
 }
 
 const histDlg = $('#histDlg');
@@ -555,9 +598,15 @@ async function drawHist() {
     const o = document.createElement('button'); o.className = 'o';
     o.textContent = p.name;
     const sm = document.createElement('small');
-    sm.textContent = `${p.lang ? langName(p.lang) : t('h_auto')} · ${t('lines', { n: bnNum(p.segs.length) })} · ${new Date(p.updated || p.created).toLocaleDateString(locale())}` + (p.media ? '' : t(p.youtube ? 'yt_tag' : 'novid_tag')) + (p.partial ? t('partial_tag') : '');
+    sm.textContent = `${p.lang ? langName(p.lang) : t('h_auto')} · ${t('lines', { n: bnNum(p.segs.length) })} · ${new Date(p.updated || p.created).toLocaleDateString(locale())}` + (p.hasMedia || p.media ? '' : t(p.youtube ? 'yt_tag' : 'novid_tag')) + (p.partial ? t('partial_tag') : '');
     o.append(sm);
-    o.onclick = () => { if (busy) return; cur = p; showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = !cur.media; histDlg.close(); setStatus(t('st_opened', { n: p.name }) + (p.partial && p.media ? ' ' + t('st_partial_hint') : '')); };
+    o.onclick = async () => {
+      if (busy) return;
+      cur = p;
+      if (p.hasMedia && !p.media) { try { cur.media = await DB.getMedia(p.id); } catch {} }
+      showMedia(); render(); refreshTrack(); refreshButtons(); $('#go').disabled = !cur.media; histDlg.close();
+      setStatus(t('st_opened', { n: p.name }) + (p.partial && cur.media ? ' ' + t('st_partial_hint') : ''));
+    };
     const d = document.createElement('button'); d.textContent = t('del');
     d.onclick = async () => { if (!(await ask(t('ask_del', { n: p.name }), histDlg))) return; await DB.del(p.id); drawHist(); };
     r.append(o, d); box.append(r);
